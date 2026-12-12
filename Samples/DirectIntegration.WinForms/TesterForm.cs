@@ -101,7 +101,9 @@ namespace SadrRetailScaleSDK.Direct
             products.Rows.Clear();
             foreach (var product in SampleProducts.Create())
                 products.Rows.Add(product.ID, product.Barcode, product.Name, product.Price,
-                    product.Plu_Type == PLUType.Weight ? "وزنی" : "تعدادی");
+                    product.Plu_Type == PLUType.Weight ? "وزنی" : "تعدادی",
+                    product.VirtualCode, product.DiscountPercent, product.TaxPercent,
+                    product.ShelfDate, product.Stock, product.ThePurchasePrice, product.PointOfOrder);
         }
 
         // Exercise the exact editable grid -> public PLU mapping without sending anything.
@@ -114,13 +116,20 @@ namespace SadrRetailScaleSDK.Direct
                 actual.Where((item, i) => item.ID != expected[i].ID ||
                     item.Barcode != expected[i].Barcode || item.VirtualCode != expected[i].VirtualCode ||
                     item.Name != expected[i].Name || item.Price != expected[i].Price ||
-                    item.Plu_Type != expected[i].Plu_Type).Any())
+                    item.Plu_Type != expected[i].Plu_Type ||
+                    item.DiscountPercent != expected[i].DiscountPercent ||
+                    item.TaxPercent != expected[i].TaxPercent ||
+                    item.ShelfDate != expected[i].ShelfDate || item.Stock != expected[i].Stock ||
+                    item.ThePurchasePrice != expected[i].ThePurchasePrice ||
+                    item.PointOfOrder != expected[i].PointOfOrder).Any())
                 throw new InvalidOperationException("Sample product grid mapping failed.");
             products.Rows[1].Cells[1].Value = products.Rows[0].Cells[1].Value;
             var duplicateBarcodes = ParseProducts();
             if (duplicateBarcodes.Count != expected.Count ||
                 duplicateBarcodes[0].Barcode != duplicateBarcodes[1].Barcode ||
-                duplicateBarcodes[0].ID == duplicateBarcodes[1].ID)
+                duplicateBarcodes[0].ID == duplicateBarcodes[1].ID ||
+                duplicateBarcodes[0].VirtualCode != expected[0].VirtualCode ||
+                duplicateBarcodes[1].VirtualCode != expected[1].VirtualCode)
                 throw new InvalidOperationException("Duplicate barcodes must be accepted with distinct PLU IDs.");
             LoadSampleProducts();
             var tplus = DescribeParameters(true, new[] { new Parameter((ParameterType)4, "غرفه"), new Parameter((ParameterType)43, "1") });
@@ -411,10 +420,13 @@ namespace SadrRetailScaleSDK.Direct
             candidate.PluSetReceived += (d, value) =>
             {
                 var data = d.PLU_SET == null ? new string[0] : d.PLU_SET.Select(x => string.Join(";", new[] {
-                    x.ID.ToString(CultureInfo.InvariantCulture), x.Barcode, x.Name, x.Price.ToString(CultureInfo.InvariantCulture), x.Plu_Type.ToString(),
-                    x.VirtualCode, x.DiscountPercent.ToString(CultureInfo.InvariantCulture), x.TaxPercent.ToString(CultureInfo.InvariantCulture)
+                    x.ID.ToString(CultureInfo.InvariantCulture), x.Barcode, x.VirtualCode, x.Name,
+                    x.Price.ToString(CultureInfo.InvariantCulture), x.DiscountPercent.ToString(CultureInfo.InvariantCulture),
+                    x.TaxPercent.ToString(CultureInfo.InvariantCulture), x.ShelfDate.ToString(CultureInfo.InvariantCulture),
+                    x.Plu_Type.ToString(), x.Stock.ToString(CultureInfo.InvariantCulture),
+                    x.ThePurchasePrice.ToString(CultureInfo.InvariantCulture), x.PointOfOrder.ToString(CultureInfo.InvariantCulture)
                 })).ToArray();
-                ShowReadback(d, "PLU — ID;Barcode;Name;Price;Type;VirtualCode;Discount;Tax", data);
+                ShowReadback(d, "PLU — ID;Barcode;VirtualCode;Name;Price;Discount;Tax;ShelfDate;Type;Stock;PurchasePrice;PointOfOrder", data);
             };
             candidate.PluSetWriteConfirmed += d => WriteLog("PLU write confirmed: " + Describe(d));
             candidate.HotkeyMappingsReceived += (d, mappings) => ShowReadback(d, "Hotkeys — KeyNumber;PluNumber",
@@ -682,10 +694,21 @@ namespace SadrRetailScaleSDK.Direct
                 var type = CellText(row, 4);
                 if (type != "وزنی" && type != "تعدادی")
                     throw new ArgumentException("نوع کالای ردیف " + (row.Index + 1) + " را انتخاب کنید.");
+                uint discount = OptionalUInt(row, 6);
+                uint tax = OptionalUInt(row, 7);
+                uint shelf = OptionalUInt(row, 8);
+                if (discount > 100 || tax > byte.MaxValue || shelf > byte.MaxValue)
+                    throw new ArgumentException("تخفیف باید بین ۰ و ۱۰۰ و مالیات و ماندگاری بین ۰ و ۲۵۵ باشند. ردیف " + (row.Index + 1));
+                var virtualCode = CellText(row, 5);
+                if (new[] { barcode, virtualCode, name }.Any(v => v.IndexOfAny(new[] { '\t', '\r', '\n' }) >= 0))
+                    throw new ArgumentException("فیلد متنی دارای جداکننده نامعتبر است. ردیف " + (row.Index + 1));
                 list.Add(new PLU {
-                    ID = UInt(CellText(row, 0)), Barcode = barcode, VirtualCode = barcode,
+                    ID = UInt(CellText(row, 0)), Barcode = barcode, VirtualCode = virtualCode,
                     Name = name, Price = UInt(CellText(row, 3)),
-                    Plu_Type = type == "وزنی" ? PLUType.Weight : PLUType.Quantity
+                    Plu_Type = type == "وزنی" ? PLUType.Weight : PLUType.Quantity,
+                    DiscountPercent = (byte)discount, TaxPercent = tax, ShelfDate = shelf,
+                    Stock = OptionalUInt(row, 9), ThePurchasePrice = OptionalUInt(row, 10),
+                    PointOfOrder = OptionalUInt(row, 11)
                 });
             }
             if (list.Count == 0 || list.Any(x => x.ID == 0 || string.IsNullOrWhiteSpace(x.Name)) ||
@@ -704,6 +727,12 @@ namespace SadrRetailScaleSDK.Direct
 
         private static string CellText(DataGridViewRow row, int index) =>
             Convert.ToString(row.Cells[index].Value, CultureInfo.InvariantCulture).Trim();
+
+        private static uint OptionalUInt(DataGridViewRow row, int index)
+        {
+            string value = CellText(row, index);
+            return string.IsNullOrWhiteSpace(value) ? 0u : UInt(value);
+        }
 
         private static uint UInt(string value)
         {
