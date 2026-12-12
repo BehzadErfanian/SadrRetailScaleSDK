@@ -5,7 +5,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $target = Join-Path $root 'Libraries'
-$names = @('SibeSadrServer.SadrGroup.ir.dll','SadrCommunicationDiagnostics.dll')
+$names = @('SadrScaleSDK.dll','SadrCommunicationDiagnostics.dll')
 $expected = @{}
 foreach ($line in Get-Content -LiteralPath $ProtectedHashManifest -Encoding ASCII) {
     if ($line -match '^([a-fA-F0-9]{64})\s+\*(.+)$') {
@@ -25,6 +25,9 @@ foreach ($name in $names) {
     }
 }
 New-Item -ItemType Directory -Force -Path $target | Out-Null
+# A previous internal laboratory staging is not a developer deliverable.
+$oldInternal = Join-Path $target 'SibeSadrServer.SadrGroup.ir.dll'
+if (Test-Path -LiteralPath $oldInternal) { Remove-Item -LiteralPath $oldInternal -Force }
 $manifest = Join-Path $target 'SHA256SUMS-approved.txt'
 if (Test-Path $manifest) { Remove-Item -LiteralPath $manifest -Force }
 foreach ($name in $names) {
