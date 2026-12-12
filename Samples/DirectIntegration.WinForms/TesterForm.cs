@@ -53,7 +53,7 @@ namespace SadrRetailScaleSDK.Direct
             AddButton(connection, "درخواست اتصال", RequestConnection);
             AddButton(connection, "قطع منطقی", () => RequireDevice().SoftDisconnect());
             root.Controls.Add(connection, 0, 1);
-            var split = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Vertical, SplitterDistance = 290 };
+            var split = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Vertical, Size = new Size(950, 400), SplitterDistance = 290 };
             split.Panel1.Controls.Add(devices);
             var tabs = new TabControl { Dock = DockStyle.Fill };
             split.Panel2.Controls.Add(tabs);
@@ -99,12 +99,12 @@ namespace SadrRetailScaleSDK.Direct
             var settings = new TabPage("تنظیمات و کاربران");
             config.Dock = DockStyle.Fill; settings.Controls.Add(config); tabs.TabPages.Add(settings);
             var sales = new TabPage("فروش — غیرفعال");
-            sales.Controls.Add(new Label { Dock = DockStyle.Fill, Text = "تا زمان ارائه API پذیرش فاکتور کامل، این نمونه عمداً ACK فروش ارسال نمی‌کند. فقط تعداد رکوردهای مشاهده‌شده در لاگ ثبت می‌شود.", Padding = new Padding(12) });
+            sales.Controls.Add(new Label { Dock = DockStyle.Fill, Text = "تا زمان ارائه API پذیرش فاکتور کامل، این نمونه عمداً ACK فروش ارسال نمی‌کند. فقط مشاهده اولین بسته در لاگ ثبت می‌شود.", Padding = new Padding(12) });
             tabs.TabPages.Add(sales);
 
             refresh.Tick += (s, e) => RefreshDevices();
             refresh.Start();
-            FormClosing += (s, e) => { closing = true; refresh.Stop(); StopServer(); };
+            FormClosing += (s, e) => { closing = true; refresh.Stop(); try { StopServer(); } catch { /* Closing cannot acknowledge sales. */ } };
         }
 
         private static FlowLayoutPanel Bar() => new FlowLayoutPanel { AutoSize = true, WrapContents = true, Dock = DockStyle.Fill, Padding = new Padding(3) };
@@ -161,7 +161,7 @@ namespace SadrRetailScaleSDK.Direct
             candidate.SaleRecordsReceived += (d, records) => {
                 // Never acknowledge unpersisted sales. This is not a production acceptance handler.
                 if (System.Threading.Interlocked.Exchange(ref salesNotified, 1) == 0)
-                    WriteLog("SALE NOT ACKNOWLEDGED: preview mode, no production sales acceptance.");
+                    WriteLog("SALE NOT ACKNOWLEDGED: preview mode, records in first packet=" + (records == null ? 0 : records.Count));
                 return string.Empty;
             };
             try {
