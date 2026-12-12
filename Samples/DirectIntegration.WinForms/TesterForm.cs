@@ -19,6 +19,10 @@ namespace SadrRetailScaleSDK.Direct
         private SibeSadr_Device settingsReadPending;
         private bool refreshingDevices;
         private bool showSettingsAfterRead;
+        private SibeSadr_Device userSnapshotDevice;
+        private DeviceUser userSnapshot;
+        private SibeSadr_Device userReadDevice;
+        private UserType userReadType;
 
         public TesterForm()
         {
@@ -59,6 +63,7 @@ namespace SadrRetailScaleSDK.Direct
         private void TesterForm_Load(object sender, EventArgs e)
         {
             user.DataSource = Enum.GetValues(typeof(UserType));
+            user.SelectedIndexChanged += (s, e2) => { ClearUserSnapshot(); UpdateConnectionState(); };
             LoadSampleProducts();
             LoadSampleKeys();
             salesMode.SelectedIndex = 0;
@@ -171,7 +176,19 @@ namespace SadrRetailScaleSDK.Direct
             readKeysButton.Enabled = sendKeysButton.Enabled = sendProductsAndKeysButton.Enabled = tplus;
             readDeviceInfoButton.Enabled = readParametersButton.Enabled = connected && settingsReadPending == null;
             sendParametersButton.Enabled = connected && settingsDevice == row.Device && settingsReadPending == null && parameterGrid.Rows.Count > 0;
-            timeButton.Enabled = messageButton.Enabled = usernameButton.Enabled = passwordButton.Enabled = connected;
+            timeButton.Enabled = messageButton.Enabled = usernameButton.Enabled = passwordButton.Enabled = lockButton.Enabled = unlockButton.Enabled = connected;
+            if (!connected || !ReferenceEquals(userSnapshotDevice, row.Device) ||
+                userSnapshot == null || !(user.SelectedItem is UserType) || userSnapshot.UserID != (UserType)user.SelectedItem)
+                ClearUserSnapshot(false);
+            if (!connected || !ReferenceEquals(userReadDevice, row.Device))
+                userReadDevice = null;
+            readUserButton.Enabled = connected && user.SelectedItem is UserType && userReadDevice == null;
+            bool editableUser = connected && userSnapshot != null && userReadDevice == null;
+            writeUserButton.Enabled = editableUser;
+            userEnabled.Enabled = permUsers.Enabled = permSettings.Enabled = permPrinter.Enabled =
+                permReports.Enabled = permMemory.Enabled = permNetwork.Enabled = editableUser;
+            permPlu.Enabled = editableUser && !tplus;
+            permPlu.Visible = !tplus;
             int online = devices.Rows.Cast<DataGridViewRow>().Count(r => ((DeviceRow)r.Tag)?.Online == true);
             serverStatus.Text = running ? "سرور فعال | آنلاین: " + online : "سرور متوقف";
             activeDevice.Text = row == null ? "ترازوی مقصد: انتخاب نشده" :
@@ -378,11 +395,102 @@ namespace SadrRetailScaleSDK.Direct
         }
         private void timeButton_Click(object sender, EventArgs e) => Run(() => RequireDevice().SetDeviceDateTime(DateTime.Now));
         private void messageButton_Click(object sender, EventArgs e) => Run(() => RequireDevice().ShowManualDeviceMessage(message.Text, messageTitle.Text, (int)messageDuration.Value, closeByKey.Checked, beep.Checked));
-        private void usernameButton_Click(object sender, EventArgs e) => Run(() => RequireDevice().SetDeviceUserName((UserType)user.SelectedItem, username.Text));
+        private void lockButton_Click(object sender, EventArgs e) => Run(() =>
+        {
+            RequireDevice().SetScaleLock(true);
+            WriteLog("درخواست قفل ترازو ارسال شد؛ منتظر تأیید تنظیمات.");
+        });
+
+        private void unlockButton_Click(object sender, EventArgs e) => Run(() =>
+        {
+            RequireDevice().SetScaleLock(false);
+            WriteLog("درخواست باز کردن قفل ارسال شد؛ منتظر تأیید تنظیمات.");
+        });
+
+        private void ClearUserSnapshot(bool cancelRead = true)
+        {
+            userSnapshot = null;
+            userSnapshotDevice = null;
+            if (cancelRead) userReadDevice = null;
+            userEnabled.Checked = permPlu.Checked = permUsers.Checked = permSettings.Checked =
+                permPrinter.Checked = permReports.Checked = permMemory.Checked = permNetwork.Checked = false;
+        }
+
+        private void readUserButton_Click(object sender, EventArgs e) => Run(() =>
+        {
+            var device = RequireDevice();
+            ClearUserSnapshot();
+            userReadDevice = device;
+            userReadType = (UserType)user.SelectedItem;
+            UpdateConnectionState();
+            try { device.RequestUserFromDevice(userReadType); }
+            catch { userReadDevice = null; UpdateConnectionState(); throw; }
+        });
+
+        private void ShowUserReadback(SibeSadr_Device device, DeviceUser value)
+        {
+            if (closing || IsDisposed || !IsHandleCreated) return;
+            try { BeginInvoke(new Action(() =>
+            {
+                if (closing || IsDisposed || !ReferenceEquals(userReadDevice, device) ||
+                    SelectedDeviceRow == null || !SelectedDeviceRow.Online ||
+                    !ReferenceEquals(SelectedDeviceRow.Device, device) ||
+                    value == null || value.UserID != userReadType ||
+                    !(user.SelectedItem is UserType) || (UserType)user.SelectedItem != userReadType) return;
+                userReadDevice = null;
+                userSnapshotDevice = device;
+                userSnapshot = value;
+                username.Text = value.Username ?? "";
+                userEnabled.Checked = value.Enabled;
+                permPlu.Checked = value.AccessToPluProperties;
+                permUsers.Checked = value.AccessToUserProperties;
+                permSettings.Checked = value.AccessToDeviceSettings;
+                permPrinter.Checked = value.AccessToPrinterSettings;
+                permReports.Checked = value.AccessToReports;
+                permMemory.Checked = value.AccessToFalshMemoryFunctions;
+                permNetwork.Checked = value.AccessToNetworkSettings;
+                WriteLog("User received: " + Describe(device) + " | " + value.UserID);
+                UpdateConnectionState();
+            })); } catch (InvalidOperationException) { }
+        }
+
+        private void writeUserButton_Click(object sender, EventArgs e) => Run(() => Confirm("مشخصات و سطح دسترسی کاربر انتخاب‌شده تغییر می‌کند؛ رمز دریافت‌شده حفظ خواهد شد.", () =>
+        {
+            var device = RequireDevice();
+            if (userSnapshot == null || !ReferenceEquals(userSnapshotDevice, device) ||
+                userSnapshot.UserID != (UserType)user.SelectedItem)
+                throw new InvalidOperationException("ابتدا مشخصات همین کاربر را دریافت کنید.");
+            var value = new DeviceUser
+            {
+                UserID = userSnapshot.UserID,
+                Username = username.Text,
+                Password = userSnapshot.Password,
+                Enabled = userEnabled.Checked,
+                AccessToPluProperties = permPlu.Visible && permPlu.Checked,
+                AccessToUserProperties = permUsers.Checked,
+                AccessToDeviceSettings = permSettings.Checked,
+                AccessToPrinterSettings = permPrinter.Checked,
+                AccessToReports = permReports.Checked,
+                AccessToFalshMemoryFunctions = permMemory.Checked,
+                AccessToNetworkSettings = permNetwork.Checked
+            };
+            if (value.Password == null || value.Password.IndexOfAny(new[] { '\t', '\r', '\n' }) >= 0)
+                throw new InvalidOperationException("رمز دریافتی معتبر نیست؛ ارسال کامل انجام نشد.");
+            device.SendUserToDevice(value);
+            ClearUserSnapshot();
+            UpdateConnectionState();
+        }));
+
+        private void usernameButton_Click(object sender, EventArgs e) => Run(() =>
+        {
+            RequireDevice().SetDeviceUserName((UserType)user.SelectedItem, username.Text);
+            ClearUserSnapshot();
+            UpdateConnectionState();
+        });
         private void passwordButton_Click(object sender, EventArgs e) => Run(() => Confirm("رمز کاربر ترازو تغییر خواهد کرد.", () =>
         {
             try { RequireDevice().ChangeDeviceUserPassword(oldPassword.Text, newPassword.Text, (UserType)user.SelectedItem); }
-            finally { oldPassword.Clear(); newPassword.Clear(); }
+            finally { oldPassword.Clear(); newPassword.Clear(); ClearUserSnapshot(); UpdateConnectionState(); }
         }));
         private void refresh_Tick(object sender, EventArgs e) => Run(RefreshDevices);
 
@@ -449,6 +557,8 @@ namespace SadrRetailScaleSDK.Direct
             candidate.ParametersWriteConfirmed += d => WriteLog("Parameters write confirmed: " + Describe(d));
             candidate.ManualDeviceMessageConfirmed += d => WriteLog("Message confirmed: " + Describe(d));
             candidate.ManualDeviceMessageRejected += d => WriteLog("Message rejected: " + Describe(d));
+            candidate.UserReceived += ShowUserReadback;
+            candidate.UserWriteConfirmed += d => WriteLog("User write confirmed: " + Describe(d));
             candidate.UserNameWriteConfirmed += d => WriteLog("Username write confirmed: " + Describe(d));
             candidate.UserPasswordChanged += (d, value) => WriteLog("Password change response: " + Describe(d));
             candidate.SalesMode = salesMode.SelectedIndex == 1 ? SalesReceiveMode.NoAck : SalesReceiveMode.AutomaticAck;
@@ -469,6 +579,11 @@ namespace SadrRetailScaleSDK.Direct
             if (closing || IsDisposed || !IsHandleCreated) return;
             try { BeginInvoke(new Action(() =>
             {
+                if (ReferenceEquals(userReadDevice, device) || ReferenceEquals(userSnapshotDevice, device))
+                {
+                    ClearUserSnapshot();
+                    UpdateConnectionState();
+                }
                 if (ReferenceEquals(settingsReadPending, device))
                 {
                     settingsReadPending = null;
@@ -484,6 +599,7 @@ namespace SadrRetailScaleSDK.Direct
             server = null;
             settingsReadPending = null;
             settingsDevice = null;
+            ClearUserSnapshot();
             parameterGrid.Rows.Clear();
             try { if (current != null) current.Dispose(); }
             finally {
