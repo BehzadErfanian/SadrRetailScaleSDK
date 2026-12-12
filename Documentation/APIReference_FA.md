@@ -65,3 +65,22 @@ server.Open();
 ### کاربران و قفل دستگاه
 
 در نمونه آزمایشگاهی، قفل/باز کردن قفل با SetScaleLock(true/false) از مسیر فرمان ۸ و پارامتر ۳۴ انجام می‌شود؛ تأیید نهایی ParametersWriteConfirmed است. دریافت کاربر با RequestUserFromDevice و UserReceived، و ارسال کامل مشخصات با SendUserToDevice و UserWriteConfirmed انجام می‌شود. پیش از ارسال کامل، همان کاربر و همان نشست باید خوانده شوند. رمز خوانده‌شده در حافظه فرم حفظ می‌شود و در Log نمایش داده نمی‌شود؛ تغییر رمز جداگانه با ChangeDeviceUserPassword است. PLUS دارای هفت و T-PLUS دارای شش مجوز قابل‌تنظیم است؛ AccessToPluProperties برای T-PLUS رزرو شده و نمایش داده نمی‌شود. برای مهاجرت تره‌بار فقط SetDeviceUserName و ChangeDeviceUserPassword برای AdminUser لازم است؛ مدیریت کامل کاربران برای SDK عمومی باقی می‌ماند.
+
+## تنظیم زمان‌بندی ارتباط پیش از Open
+
+Propertyهای زیر در SibeSadr_Server قابل تنظیم هستند. مقدارهای پیش‌فرض همان رفتار قبلی موتور را حفظ می‌کنند؛ تغییر در زمان Open مجاز نیست. همه زمان‌ها بر حسب ثانیه و برای هر تلاش/قاب هستند، نه مهلت کل عملیات. CommandTimout تاریخی جایگزین این تنظیمات نیست.
+
+```csharp
+var server = new SibeSadr_Server
+{
+    HeartbeatIntervalSeconds = 15,
+    HeartbeatTimeoutSeconds = 30,
+    CommandResponseTimeoutSeconds = 30,
+    TransferResponseTimeoutSeconds = 30,
+    TransferInitialResponseTimeoutSeconds = 60,
+    ConnectionFailureThreshold = 3
+};
+server.Open();
+````
+
+مقادیر نمونه پیشنهادی برای شبکه آدریان هستند؛ پیش‌فرض‌ها به ترتیب 5، 15، 15، 15، 30 و 2 هستند. تعداد retry و jitter فعلی، استثناهای پروتکل و بررسی سلامت Socket تغییر نکرده‌اند. مهلت کل Connect اولیه و سیاست Reconnect اولیه در مسیر Managed آتی تعریف می‌شوند و در API فعلی وجود ندارند. Startup timing و احراز هویت با Diagnostics ثبت می‌شوند؛ برای جزئیات سیاست عیب‌یابی، محدودیت نگهداری و اطلاعات حساس به AdrianConnectionContract_FA.md مراجعه کنید.
