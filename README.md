@@ -17,8 +17,10 @@ The supported entry point is `SadrScaleSDK.SadrScaleManager` in `SadrScaleSDK.dl
 
 Read the [Developer Edition guide (Persian)](Documentation/DeveloperEdition_FA.md). Obtain only the approved protected DLL pair and trusted SHA-256 manifest from SADR after acceptance.
 
-## Internal laboratory archive
+## Developer test application
 
-The existing DirectIntegration.WinForms project and older integration documents are the internal laboratory surface. They use the previous internal assembly and have not yet been migrated to the Developer Edition. They are not the supported customer API or part of the new customer package. Developer sample migration and acceptance remain pending.
+`Samples/DirectIntegration.WinForms` now references only the public SDK. It exercises managed connect/reconnect/cancel, the public operations, invoice events and duplicate request handling. Stage the protected candidate pair with the SHA-256 manifest and run `Build/Build.ps1` on Windows / Visual Studio 2022. This also runs the public lifecycle smoke test. No SDK binaries are included here. Hardware and load acceptance are still pending.
+
+Older integration documents describe the previous internal laboratory API and are historical; use DeveloperEdition_FA.md for the supported API.
 
 The source code of the communication engine is not distributed here. Licensing and redistribution terms will be defined by SADR before official release.
