@@ -12,7 +12,7 @@
 | SendMessage | ShowManualDeviceMessage |
 | SendSetting | SendParametersToDevice |
 | SetDateTime | SetDeviceDateTime |
-| ResetReceiptNumber | ResetDeviceInvoiceNumber |
+| ResetReceiptNumber | پشتیبانی نمی‌شود؛ ریست مستقل ممنوع است. شماره فاکتور فقط در چارچوب حذف گزارشات در خود ترازو مدیریت می‌شود. |
 | SetPassword / SetUsername | ChangeDeviceUserPassword / SetDeviceUserName |
 | StartGetReciepts / StopGetReceipts | سیاست دریافت و پذیرش فروش؛ نیازمند تعیین قرارداد |
 | ScaleInvoiceReceived | API فاکتور کامل پس از تکمیل موتور |

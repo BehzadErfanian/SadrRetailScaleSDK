@@ -16,7 +16,7 @@
 | ساعت | SetDeviceDateTime |
 | پیام دستی | ShowManualDeviceMessage، ManualDeviceMessageConfirmed، ManualDeviceMessageRejected |
 | نام و رمز کاربر | SetDeviceUserName، ChangeDeviceUserPassword |
-| شماره فاکتور | ResetDeviceInvoiceNumber (عملیات حساس) |
+| شماره فاکتور | ریست مستقل ممنوع؛ متد قدیمی `ResetDeviceInvoiceNumber` فقط برای سازگاری باقی مانده و `NotSupportedException` می‌دهد. |
 | نتیجه انتقال | PlusTransferCompleted، TransferProgress، CommandError |
 | فروش | SalesMode، CompleteInvoiceReceived، InvoiceReceived، InvoiceReturnReceived (کاندید محافظت‌شده) |
 | آزادسازی | Dispose |

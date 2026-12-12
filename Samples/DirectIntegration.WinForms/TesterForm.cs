@@ -96,7 +96,7 @@ namespace SadrRetailScaleSDK.Direct
             disconnectButton.Enabled = connected;
             sendProductsButton.Enabled = replaceProductsButton.Enabled = updateProductsButton.Enabled = readProductsButton.Enabled = connected;
             readKeysButton.Enabled = sendKeysButton.Enabled = tplus;
-            boothButton.Enabled = readParametersButton.Enabled = timeButton.Enabled = messageButton.Enabled = resetButton.Enabled = usernameButton.Enabled = passwordButton.Enabled = connected;
+            boothButton.Enabled = readParametersButton.Enabled = timeButton.Enabled = messageButton.Enabled = usernameButton.Enabled = passwordButton.Enabled = connected;
             serverStatus.Text = running ? "سرور فعال | ترازو: " + devices.Items.Count : "سرور متوقف";
             serverStatus.ForeColor = running ? Color.FromArgb(21, 118, 78) : Color.FromArgb(100, 116, 139);
         }
@@ -127,7 +127,6 @@ namespace SadrRetailScaleSDK.Direct
         private void readParametersButton_Click(object sender, EventArgs e) => Run(() => RequireDevice().RequestParametersFromDevice());
         private void timeButton_Click(object sender, EventArgs e) => Run(() => RequireDevice().SetDeviceDateTime(DateTime.Now));
         private void messageButton_Click(object sender, EventArgs e) => Run(() => RequireDevice().ShowManualDeviceMessage(message.Text, "SADR", 5, true, beep.Checked));
-        private void resetButton_Click(object sender, EventArgs e) => Run(() => Confirm("ریست شماره فاکتور ممکن است باعث تعارض شناسه فروش شود. فقط روی ترازوی آزمایشگاهی.", () => RequireDevice().ResetDeviceInvoiceNumber()));
         private void usernameButton_Click(object sender, EventArgs e) => Run(() => RequireDevice().SetDeviceUserName((UserType)user.SelectedItem, username.Text));
         private void passwordButton_Click(object sender, EventArgs e) => Run(() => Confirm("رمز کاربر ترازو تغییر خواهد کرد.", () =>
         {
