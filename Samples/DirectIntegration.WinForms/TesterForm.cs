@@ -16,7 +16,7 @@ namespace SadrRetailScaleSDK.Direct
     {
         private SadrScaleManager server;
         private volatile bool closing;
-        private bool stopping, refreshingDevices;
+        private bool stopping, refreshingDevices, renderingSales;
         private string settingsSession, userSession;
         private IPAddress settingsAddress, userAddress;
         private DeviceUser userSnapshot;
@@ -25,7 +25,7 @@ namespace SadrRetailScaleSDK.Direct
         private readonly Queue<SaleRow> saleInbox = new Queue<SaleRow>();
         private readonly Queue<ScaleConnectionStatus> stateInbox = new Queue<ScaleConnectionStatus>();
         private readonly Dictionary<IPAddress, CancellationTokenSource> connecting = new Dictionary<IPAddress, CancellationTokenSource>();
-        private long displayDrops, stateDisplayDrops, lastSdkDrops, lastFailures, lastDisplayDrops, lastStateDisplayDrops;
+        private long displayDrops, stateDisplayDrops, lastSdkDrops, lastSdkStateDrops, lastFailures, lastDisplayDrops, lastStateDisplayDrops;
         private int generation;
         private Button retryButton, cancelButton, duplicateButton;
 
@@ -175,9 +175,9 @@ namespace SadrRetailScaleSDK.Direct
         private bool IsCurrent(IPAddress address, string session)
         {
             var row = SelectedDeviceRow;
-            return server != null && row != null && Equals(row.Address, address) &&
-                row.Status != null && row.Status.IsConnected && row.Status.SessionId == session &&
-                server.GetConnectionState(address).SessionId == session && server.GetConnectionState(address).IsConnected;
+            if (server == null || address == null || row == null || !Equals(row.Address, address)) return false;
+            var current = server.GetConnectionState(address);
+            return current.IsConnected && current.SessionId == session;
         }
 
         private void InvalidateSnapshots()
@@ -248,13 +248,13 @@ namespace SadrRetailScaleSDK.Direct
                 {
                     if (epoch != generation || closing) return;
                     if (saleInbox.Count >= MaximumPendingSales) { displayDrops++; return; }
-                    saleInbox.Enqueue(new SaleRow(state?.DeviceId ?? state?.Address?.ToString() ?? "?", invoice));
+                    saleInbox.Enqueue(new SaleRow(state?.DeviceId ?? state?.Address?.ToString() ?? "?", invoice, state?.SessionId));
                 }
             };
             try
             {
                 candidate.Open(); server = candidate;
-                lastSdkDrops = lastFailures = lastDisplayDrops = lastStateDisplayDrops = 0;
+                lastSdkDrops = lastSdkStateDrops = lastFailures = lastDisplayDrops = lastStateDisplayDrops = 0;
                 WriteLog("SDK Open | " + candidate.Version + " | Port=" + candidate.Port + " | " + candidate.NetworkProfile + " | " + candidate.LogFolder);
                 UpdateConnectionState();
             }
@@ -300,7 +300,7 @@ namespace SadrRetailScaleSDK.Direct
         {
             var current = server ?? throw new InvalidOperationException("ابتدا SDK را باز کنید.");
             var address = EnteredAddress();
-            var row = EnsureRow(address);
+            EnsureRow(address);
             CancellationTokenSource source;
             bool owner = !connecting.TryGetValue(address, out source);
             if (owner) { source = new CancellationTokenSource(); connecting[address] = source; }
@@ -388,6 +388,7 @@ namespace SadrRetailScaleSDK.Direct
             }
             if (sales.Count > 0)
             {
+                renderingSales = true;
                 pendingSales.SuspendLayout();
                 try
                 {
@@ -400,17 +401,18 @@ namespace SadrRetailScaleSDK.Direct
                         pendingSales.Rows[0].Tag = row;
                     }
                 }
-                finally { pendingSales.ResumeLayout(); }
+                finally { pendingSales.ResumeLayout(); renderingSales = false; }
                 salesCount.Text = "فاکتورهای نمایشی: " + pendingSales.Rows.Count;
                 ShowSelectedSale();
             }
             long drops = current.DroppedInvoiceNotifications;
+            long stateDrops = current.DroppedConnectionNotifications;
             long failures = current.EventHandlerFailures;
-            if (drops != lastSdkDrops || failures != lastFailures || uiDrops != lastDisplayDrops || uiStateDrops != lastStateDisplayDrops)
+            if (drops != lastSdkDrops || stateDrops != lastSdkStateDrops || failures != lastFailures || uiDrops != lastDisplayDrops || uiStateDrops != lastStateDisplayDrops)
             {
                 WriteLog("WARNING | SDK invoice drops=" + drops + " | SDK state drops=" + current.DroppedConnectionNotifications +
                     " | callback errors=" + failures + " | UI invoice/state drops=" + uiDrops + "/" + uiStateDrops);
-                lastSdkDrops = drops; lastFailures = failures; lastDisplayDrops = uiDrops; lastStateDisplayDrops = uiStateDrops;
+                lastSdkDrops = drops; lastSdkStateDrops = stateDrops; lastFailures = failures; lastDisplayDrops = uiDrops; lastStateDisplayDrops = uiStateDrops;
             }
             InvalidateSnapshots(); UpdateConnectionState();
         }
@@ -658,9 +660,12 @@ namespace SadrRetailScaleSDK.Direct
                 changes.Add(new Parameter((ParameterType)setting.Number,value)); network|=setting.Network;
             }
             if(changes.Count==0){WriteLog("هیچ تنظیمی تغییر نکرده است.");return;}
+            var address = settingsAddress; var session = settingsSession;
             if(network&&!Confirm("تغییر تنظیمات شبکه ممکن است ارتباط ترازو را قطع کند."))return;
+            if(!IsCurrent(address,session)) throw new InvalidOperationException("نشست یا مقصد تغییر کرده است؛ دوباره دریافت کنید.");
             var r=await Execute((m,a)=>m.SendParametersAsync(a,changes));
-            if(r?.IsSuccessful==true){settingsAddress=null;settingsSession=null;parameterGrid.Rows.Clear();parameterHint.Text="برای تأیید، دوباره دریافت کنید.";}
+            if(r?.IsSuccessful==true && Equals(settingsAddress,address) && settingsSession==session)
+            {settingsAddress=null;settingsSession=null;parameterGrid.Rows.Clear();parameterHint.Text="برای تأیید، دوباره دریافت کنید.";}
         });
         private async void timeButton_Click(object sender, EventArgs e) => await RunAsync(async()=>{await Execute((m,a)=>m.SetDateTimeAsync(a,DateTime.Now));});
         private async void messageButton_Click(object sender, EventArgs e) => await RunAsync(async()=>{await Execute((m,a)=>m.ShowMessageAsync(a,message.Text,messageTitle.Text,(int)messageDuration.Value,closeByKey.Checked,beep.Checked));});
@@ -686,12 +691,15 @@ namespace SadrRetailScaleSDK.Direct
         private async void writeUserButton_Click(object sender, EventArgs e) => await RunAsync(async()=>
         {
             if(userSnapshot==null||!IsCurrent(userAddress,userSession)||userSnapshot.UserID!=(UserType)user.SelectedItem)throw new InvalidOperationException("ابتدا مشخصات کاربر را دریافت کنید.");
+            var snapshot = userSnapshot; var address = userAddress; var session = userSession;
             if(!Confirm("مشخصات و سطح دسترسی تغییر می‌کند؛ رمز قبلی حفظ می‌شود."))return;
+            if(!ReferenceEquals(snapshot,userSnapshot)||!IsCurrent(address,session)||!(user.SelectedItem is UserType)||snapshot.UserID!=(UserType)user.SelectedItem)
+                throw new InvalidOperationException("کاربر یا نشست تغییر کرده است؛ دوباره دریافت کنید.");
             var value=new DeviceUser { UserID=userSnapshot.UserID,Username=username.Text,Password=userSnapshot.Password,Enabled=userEnabled.Checked,
                 AccessToPluProperties=permPlu.Visible&&permPlu.Checked,AccessToUserProperties=permUsers.Checked,AccessToDeviceSettings=permSettings.Checked,
                 AccessToPrinterSettings=permPrinter.Checked,AccessToReports=permReports.Checked,AccessToFalshMemoryFunctions=permMemory.Checked,AccessToNetworkSettings=permNetwork.Checked };
             if(value.Password==null||value.Password.IndexOfAny(new[]{'\t','\r','\n'})>=0)throw new InvalidOperationException("رمز دریافتی معتبر نیست.");
-            var r=await Execute((m,a)=>m.WriteUserAsync(a,value));if(r?.IsSuccessful==true)ClearUserSnapshot();
+            var r=await Execute((m,a)=>m.WriteUserAsync(a,value));if(r?.IsSuccessful==true&&ReferenceEquals(snapshot,userSnapshot))ClearUserSnapshot();
         });
         private async void usernameButton_Click(object sender, EventArgs e) => await RunAsync(async()=>{var r=await Execute((m,a)=>m.SetUsernameAsync(a,(UserType)user.SelectedItem,username.Text));if(r?.IsSuccessful==true)ClearUserSnapshot();});
         private async void passwordButton_Click(object sender, EventArgs e) => await RunAsync(async()=>
@@ -709,7 +717,7 @@ namespace SadrRetailScaleSDK.Direct
             salesCount.Text = "فاکتورهای نمایشی: 0";
         }
 
-        private void pendingSales_CurrentCellChanged(object sender, EventArgs e) => ShowSelectedSale();
+        private void pendingSales_CurrentCellChanged(object sender, EventArgs e) { if (!renderingSales) ShowSelectedSale(); }
 
         private void ShowSelectedSale()
         {
@@ -717,7 +725,7 @@ namespace SadrRetailScaleSDK.Direct
             var row = pendingSales.CurrentRow == null ? null : pendingSales.CurrentRow.Tag as SaleRow;
             if (row == null) { saleSummary.Text = "یک فاکتور را انتخاب کنید."; return; }
             var invoice = row.Invoice;
-            saleSummary.Text = "شماره: " + invoice.Factor_Number + " | مدل: " + invoice.ScaleModel +
+            saleSummary.Text = "شماره: " + invoice.Factor_Number + " | IP: " + invoice.SourceIp + " | Session: " + row.SessionId + " | مدل: " + invoice.ScaleModel +
                 " | تاریخ: " + invoice.Date + " | فروشنده: " + invoice.SellerName +
                 " | وزن کل: " + invoice.TotalWeight + " | تخفیف کل: " + invoice.ManualDiscount;
             foreach (var item in invoice.Records)
@@ -729,7 +737,8 @@ namespace SadrRetailScaleSDK.Direct
         {
             public string DeviceId { get; }
             public Invoice Invoice { get; }
-            public SaleRow(string deviceId, Invoice invoice) { DeviceId = deviceId; Invoice = invoice; }
+            public string SessionId { get; }
+            public SaleRow(string deviceId, Invoice invoice, string sessionId) { DeviceId = deviceId; Invoice = invoice; SessionId = sessionId; }
             public override string ToString() => DeviceId + " | " + Invoice.Factor_Barcode + " | " + Invoice.InvoiceType + " | " + Invoice.TotalPrice;
         }
 
