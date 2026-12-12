@@ -5,7 +5,7 @@
 | مسئولیت | API |
 |---|---|
 | ایجاد سرور | SibeSadr_Server، Port، Open |
-| شروع ارتباط | Connect(IPAddress, int)، DeviceConnected |
+| شروع ارتباط | ConnectionMode (Automatic / Manual)، TransportAccepted، Connect(IPAddress, int) یا Connect(SibeSadr_Device)، DeviceConnected |
 | قطع منطقی | SibeSadr_Device.SoftDisconnect |
 | وضعیت | Connected_Devices، DeviceDisconnected، DeviceVerified، HeartbeatConfirmed |
 | شناسه | SibeSadr_Device.ID |
@@ -27,3 +27,26 @@
 در ارسال PLU، فقط ID حافظه شناسه یکتا است؛ Barcode می‌تواند تکراری یا خالی باشد. متد قدیمی `SendPluUpdatesByBarcodeToDevice` غیرفعال است. واحد پول، محدودیت فیلدها و رفتار به‌روزرسانی باید با مدل و Firmware آزموده شوند. برای T-PLUS، ارسال کامل کلیدها شامل ۱۴۰ ردیف است و PluNumber=0 یعنی بدون تخصیص. قرارداد کلید PLUS قدیمی جداگانه باید آزموده شود. در نمونه فعلی عملیات مخرب با تأیید کاربر اجرا می‌شود.
 
 ابزارهای تشخیص ارتباط داخلی جزء قرارداد عمومی SDK نیستند؛ توسعه‌دهنده فقط با مدل‌ها، متدها و رویدادهای مستند کار می‌کند.
+
+## اتصال خودکار و دستی
+
+قبل از Open، ConnectionMode را تنظیم کنید. پیش‌فرض Automatic برای سازگاری با نرم‌افزار صدر حفظ شده است. TCP از سمت ترازو به IP و پورت شنونده آغاز می‌شود؛ Connect در DLL شروع TCP خروجی نیست، بلکه احراز هویت روی اتصال ورودی موجود را آغاز می‌کند.
+
+```csharp
+var server = new SibeSadr_Server
+{
+    Port = 5000,
+    ConnectionMode = PlusConnectionMode.Automatic,
+    SalesMode = SalesReceiveMode.AutomaticAck
+};
+server.TransportAccepted += d => { /* d.ClientIP: endpoint, not yet authenticated */ };
+server.DeviceConnected += d => { /* d.ID, d.Name, d.ClientIP, d.ProtocolProfile.Model, d.AuthenticatedAt */ };
+server.DeviceDisconnected += d => { /* update connection state */ };
+server.Open();
+```
+
+در Manual، پس از TransportAccepted و تصمیم مصرف‌کننده، فراخوانی server.Connect(device) برای همان نشست یا server.Connect(ip, port) برای آخرین اتصال موجود با آن IP لازم است. اگر هنوز TCP نرسیده باشد، Connect مقدار null می‌دهد. برای چند ترازو پشت یک IP، انتخاب شیء نشست دقیق‌تر است. Event اتصال پس از ACK احراز هویت صادر می‌شود؛ نام نمایشی، شماره ترازو و سایر تنظیمات واقعی با RequestParametersFromDevice و ParametersReceived خوانده می‌شوند. رویدادها روی Threadهای ارتباطی هستند؛ پردازش سنگین را خارج از Handler انجام دهید.
+
+### اتصال مجدد
+
+موتور وضعیت سوکت و heartbeat را بررسی می‌کند؛ خطای منفرد الزاماً قطع محسوب نمی‌شود. پس از قطع قطعی، نشست قبلی حذف و عملیات انتقال فعال لغو می‌شود. ترازو باید خودش TCP تازه ایجاد کند. در Automatic، احراز هویت خودکار روی نشست تازه انجام و DeviceConnected دوباره صادر می‌شود. در Manual، TransportAccepted دوباره صادر می‌شود و Connect تازه لازم است؛ مجوز نشست قبلی به نشست جدید منتقل نمی‌شود. پس از اتصال مجدد شیء Device تازه را با ID ترازو جایگزین کنید و عملیات ناموفق را پس از بررسی وضعیت دوباره درخواست دهید؛ ارسال خودکار عملیات نیمه‌تمام تضمین نمی‌شود. قطع و وصل شبکه و تکرار فاکتور تابع ACK و فریمور است، نه ذخیره‌سازی ماندگار SDK.
