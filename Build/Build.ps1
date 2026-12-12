@@ -36,7 +36,11 @@ New-Item -ItemType Directory -Force -Path $reportDir | Out-Null
 $report = Join-Path $reportDir 'DeveloperSmoke.txt'
 if (Test-Path -LiteralPath $report) { Remove-Item -LiteralPath $report -Force }
 $tester = Join-Path $out 'SadrRetailScaleTester.exe'
-$process = Start-Process -FilePath $tester -ArgumentList @('--smoke', ('"{0}"' -f $report)) -Wait -PassThru
+$process = Start-Process -FilePath $tester -ArgumentList @('--smoke', ('"{0}"' -f $report)) -PassThru
+if (!$process.WaitForExit(45000)) {
+    try { $process.Kill(); $process.WaitForExit() } catch { }
+    throw 'Developer tester smoke timed out.'
+}
 if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report }
 if ($process.ExitCode -ne 0 -or !(Test-Path -LiteralPath $report)) { throw "Developer tester smoke failed: $($process.ExitCode)" }
 Write-Host "Developer test application: $tester"
