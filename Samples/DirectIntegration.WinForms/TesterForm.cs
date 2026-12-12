@@ -513,6 +513,8 @@ namespace SadrRetailScaleSDK.Direct
             var candidate = new SibeSadr_Server
             {
                 Port = (int)port.Value,
+                ErrorLogEnabled = true,
+                ErrorLogCompactMode = true,
                 ConnectionMode = connectionMode.SelectedIndex == 1 ? PlusConnectionMode.Manual : PlusConnectionMode.Automatic
             };
             candidate.TransportAccepted += d => WriteLog("TCP accepted: " + d.ClientIP +
