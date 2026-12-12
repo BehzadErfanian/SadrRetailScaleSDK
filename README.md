@@ -14,8 +14,8 @@ This SDK is an alternative to installing the SADR scale management application o
 - No support for third-party scale models.
 
 ## Getting started
-1. Obtain the approved SDK engine DLL pair from SADR (not an older integration package).
-2. Place the files in `Libraries/` using `Build/Stage-Libraries.ps1`.
+1. Obtain the approved protected (obfuscated) SDK engine DLL pair and trusted SHA-256 manifest from SADR. Never use ordinary Debug/Release or historic binaries.
+2. Stage them using `Build/Stage-Libraries.ps1 -ProtectedDirectory <folder> -ProtectedHashManifest <manifest>`.
 3. Open `SadrRetailScaleSDK.sln` in Visual Studio with the .NET Framework 4.8 targeting pack, or run `Build/Build.ps1`.
 4. Read [the Persian setup guide](Documentation/GettingStarted_FA.md) before connecting lab scales.
 

@@ -1,6 +1,7 @@
 param([ValidateSet('Debug','Release')][string]$Configuration='Release')
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
+& (Join-Path $PSScriptRoot 'Verify-Libraries.ps1')
 foreach($name in @('SibeSadrServer.SadrGroup.ir.dll','SadrCommunicationDiagnostics.dll')){
     if(!(Test-Path -LiteralPath (Join-Path $root "Libraries\$name"))){throw "Stage approved DLL first: $name"}
 }

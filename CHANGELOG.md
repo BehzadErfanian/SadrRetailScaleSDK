@@ -5,3 +5,5 @@
 - Added direct .NET Framework 4.8 WinForms integration sample and build/staging scripts.
 - Added Persian initial connection/API/migration and acceptance documentation.
 - Sales acceptance, legacy compatibility implementation, approved engine binaries and hardware verification remain pending.
+
+- Moved the direct test form to standard WinForms Designer partial class and resource file; added log export and a protected-library hash gate. Sales acceptance remains pending.

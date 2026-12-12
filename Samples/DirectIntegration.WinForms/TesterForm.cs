@@ -10,127 +10,78 @@ using SibeSadr;
 namespace SadrRetailScaleSDK.Direct
 {
     // Direct calls into the official engine. No protocol implementation or compatibility wrapper.
-    internal sealed class TesterForm : Form
+    public partial class TesterForm : Form
     {
         private SibeSadr_Server server;
-        private readonly NumericUpDown port = new NumericUpDown { Minimum = 1, Maximum = 65535, Value = 5000 };
-        private readonly TextBox ip = new TextBox { Width = 150, Text = "192.168.1.100", RightToLeft = RightToLeft.No };
-        private readonly ListBox devices = new ListBox { Dock = DockStyle.Fill };
-        private readonly TextBox log = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both, RightToLeft = RightToLeft.No };
-        private readonly TextBox products = new TextBox { Dock = DockStyle.Fill, Multiline = true, ScrollBars = ScrollBars.Both, RightToLeft = RightToLeft.No };
-        private readonly TextBox keys = new TextBox { Dock = DockStyle.Fill, Multiline = true, ScrollBars = ScrollBars.Both, RightToLeft = RightToLeft.No };
-        private readonly TextBox booth = new TextBox { Width = 150 };
-        private readonly TextBox message = new TextBox { Width = 180 };
-        private readonly TextBox username = new TextBox { Width = 110 };
-        private readonly TextBox oldPassword = new TextBox { Width = 90, UseSystemPasswordChar = true };
-        private readonly TextBox newPassword = new TextBox { Width = 90, UseSystemPasswordChar = true };
-        private readonly ComboBox user = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 110 };
-        private readonly Timer refresh = new Timer { Interval = 1000 };
         private int salesNotified;
-        private bool closing;
+        private volatile bool closing;
 
         public TesterForm()
         {
-            Text = "صدر | ابزار توسعه‌دهندگان PLUS / T-PLUS — پیش‌نمایش آزمایشگاهی";
-            Font = new Font("Tahoma", 9F);
-            RightToLeft = RightToLeft.Yes;
-            RightToLeftLayout = true;
-            Width = 1120; Height = 790;
-            MinimumSize = new Size(870, 620);
-            var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, Padding = new Padding(10) };
-            root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            root.RowStyles.Add(new RowStyle(SizeType.Percent, 66));
-            root.RowStyles.Add(new RowStyle(SizeType.Percent, 34));
-            Controls.Add(root);
-            var warning = new Label { AutoSize = true, ForeColor = Color.DarkRed, Padding = new Padding(5), Text = "فقط ترازوی آزمایشگاهی: دریافت فروش هنوز تأیید نمی‌شود. هیچ داده فروش واقعی را با این نسخه آزمایش نکنید." };
-            root.Controls.Add(warning, 0, 0);
-            var connection = Bar();
-            AddLabel(connection, "پورت سرور"); connection.Controls.Add(port);
-            AddButton(connection, "شروع سرور", StartServer);
-            AddButton(connection, "توقف سرور", StopServer);
-            AddLabel(connection, "IP ترازو"); connection.Controls.Add(ip);
-            AddButton(connection, "درخواست اتصال", RequestConnection);
-            AddButton(connection, "قطع منطقی", () => RequireDevice().SoftDisconnect());
-            root.Controls.Add(connection, 0, 1);
-            var split = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Vertical, Size = new Size(950, 400), SplitterDistance = 290 };
-            split.Panel1.Controls.Add(devices);
-            var tabs = new TabControl { Dock = DockStyle.Fill };
-            split.Panel2.Controls.Add(tabs);
-            root.Controls.Add(split, 0, 2);
-            root.Controls.Add(log, 0, 3);
+            InitializeComponent();
+        }
 
-            products.Text = "1;1001;Test apple;100000;Weight";
-            var productBar = Bar();
-            AddButton(productBar, "ارسال کالا (بدون پاکسازی)", () => RequireDevice().SendPluSetToDevice(ParseProducts(), false));
-            AddButton(productBar, "جایگزینی کامل کالا", () => Confirm("تمام کالاهای قبلی ممکن است حذف شوند.", () => RequireDevice().SendPluSetToDevice(ParseProducts(), true)));
-            AddButton(productBar, "به‌روزرسانی با بارکد", () => RequireDevice().SendPluUpdatesByBarcodeToDevice(ParseProducts()));
-            AddButton(productBar, "دریافت کالا", () => RequireDevice().RequestPluSetFromDevice());
-            AddEditor(tabs, "کالا", "ID;Barcode;Name;Price;Weight|Quantity — هر کالا یک خط، قیمت در واحد مورد توافق ترازو", products, productBar);
-
-            keys.Text = string.Join(Environment.NewLine, Enumerable.Range(1, 140).Select(i => i + ";" + (i == 1 ? "1" : "0")));
-            var keyBar = Bar();
-            AddButton(keyBar, "دریافت کلید T-PLUS", () => RequireDevice().RequestHotkeyMappingsFromDevice());
-            AddButton(keyBar, "ارسال ۱۴۰ کلید T-PLUS", () => Confirm("کلیدهای دارای PLU صفر پاک می‌شوند.", () => {
-                var mappings = ParseKeys();
-                HotkeyMapping.ValidateFull(mappings);
-                RequireDevice().SendHotkeyMappingsToDevice(mappings);
-            }));
-            AddEditor(tabs, "کلید سریع T-PLUS", "KeyNumber;PluNumber — مقدار صفر یعنی بدون تخصیص. برای PLUS قدیمی از قرارداد مدل استفاده شود.", keys, keyBar);
-
-            var config = Bar();
-            AddLabel(config, "نام غرفه"); config.Controls.Add(booth);
-            AddButton(config, "ارسال نام غرفه", () => RequireDevice().SendParametersToDevice(new List<Parameter> { new Parameter(ParameterType.BoothName, booth.Text) }));
-            AddButton(config, "دریافت تنظیمات", () => RequireDevice().RequestParametersFromDevice());
-            AddButton(config, "تنظیم تاریخ و ساعت", () => RequireDevice().SetDeviceDateTime(DateTime.Now));
-            AddLabel(config, "پیام"); config.Controls.Add(message);
-            AddButton(config, "نمایش پیام", () => RequireDevice().ShowManualDeviceMessage(message.Text, "SADR", 5, true, false));
-            AddButton(config, "ریست شماره فاکتور", () => Confirm("ریست شماره فاکتور ممکن است باعث تعارض شناسه فروش شود. فقط روی ترازوی آزمایشگاهی.", () => RequireDevice().ResetDeviceInvoiceNumber()));
+        private void TesterForm_Load(object sender, EventArgs e)
+        {
             user.DataSource = Enum.GetValues(typeof(UserType));
-            AddLabel(config, "کاربر"); config.Controls.Add(user);
-            AddLabel(config, "نام"); config.Controls.Add(username);
-            AddButton(config, "تغییر نام کاربر", () => RequireDevice().SetDeviceUserName((UserType)user.SelectedItem, username.Text));
-            AddLabel(config, "رمز قبلی"); config.Controls.Add(oldPassword);
-            AddLabel(config, "رمز جدید"); config.Controls.Add(newPassword);
-            AddButton(config, "تغییر رمز", () => Confirm("رمز کاربر ترازو تغییر خواهد کرد.", () => {
-                try { RequireDevice().ChangeDeviceUserPassword(oldPassword.Text, newPassword.Text, (UserType)user.SelectedItem); }
-                finally { oldPassword.Clear(); newPassword.Clear(); }
-            }));
-            var settings = new TabPage("تنظیمات و کاربران");
-            config.Dock = DockStyle.Fill; settings.Controls.Add(config); tabs.TabPages.Add(settings);
-            var sales = new TabPage("فروش — غیرفعال");
-            sales.Controls.Add(new Label { Dock = DockStyle.Fill, Text = "تا زمان ارائه API پذیرش فاکتور کامل، این نمونه عمداً ACK فروش ارسال نمی‌کند. فقط مشاهده اولین بسته در لاگ ثبت می‌شود.", Padding = new Padding(12) });
-            tabs.TabPages.Add(sales);
-
-            refresh.Tick += (s, e) => RefreshDevices();
+            if (string.IsNullOrEmpty(keys.Text))
+                keys.Text = string.Join(Environment.NewLine, Enumerable.Range(1, 140).Select(i => i + ";" + (i == 1 ? "1" : "0")));
             refresh.Start();
-            FormClosing += (s, e) => { closing = true; refresh.Stop(); try { StopServer(); } catch { /* Closing cannot acknowledge sales. */ } };
         }
 
-        private static FlowLayoutPanel Bar() => new FlowLayoutPanel { AutoSize = true, WrapContents = true, Dock = DockStyle.Fill, Padding = new Padding(3) };
-        private static void AddLabel(FlowLayoutPanel bar, string text) => bar.Controls.Add(new Label { Text = text, AutoSize = true, Margin = new Padding(4, 8, 4, 3) });
-        private void AddButton(FlowLayoutPanel bar, string caption, Action action)
+        private void TesterForm_FormClosing(object sender, FormClosingEventArgs e)
         {
-            var button = new Button { Text = caption, AutoSize = true };
-            button.Click += (s, e) => {
-                try { action(); }
-                catch (Exception ex) { WriteLog("ERROR: " + ex.Message); }
-            };
-            bar.Controls.Add(button);
+            closing = true;
+            refresh.Stop();
+            try { StopServer(); } catch (Exception ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
         }
 
-        private static void AddEditor(TabControl tabs, string title, string hint, TextBox editor, FlowLayoutPanel bar)
+        private void Run(Action action)
         {
-            var page = new TabPage(title);
-            var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3 };
-            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            layout.Controls.Add(new Label { AutoSize = true, Text = hint, Padding = new Padding(4) }, 0, 0);
-            layout.Controls.Add(editor, 0, 1);
-            layout.Controls.Add(bar, 0, 2);
-            page.Controls.Add(layout); tabs.TabPages.Add(page);
+            try { action(); }
+            catch (Exception ex) { WriteLog("ERROR: " + ex.Message); }
         }
+
+        private void startButton_Click(object sender, EventArgs e) => Run(StartServer);
+        private void stopButton_Click(object sender, EventArgs e) => Run(StopServer);
+        private void connectButton_Click(object sender, EventArgs e) => Run(RequestConnection);
+        private void disconnectButton_Click(object sender, EventArgs e) => Run(() => RequireDevice().SoftDisconnect());
+        private void sendProductsButton_Click(object sender, EventArgs e) => Run(() => RequireDevice().SendPluSetToDevice(ParseProducts(), false));
+        private void replaceProductsButton_Click(object sender, EventArgs e) => Run(() => Confirm("تمام کالاهای قبلی ممکن است حذف شوند.", () => RequireDevice().SendPluSetToDevice(ParseProducts(), true)));
+        private void updateProductsButton_Click(object sender, EventArgs e) => Run(() => RequireDevice().SendPluUpdatesByBarcodeToDevice(ParseProducts()));
+        private void readProductsButton_Click(object sender, EventArgs e) => Run(() => RequireDevice().RequestPluSetFromDevice());
+        private SibeSadr_Device RequireTPlus()
+        {
+            var device = RequireDevice();
+            if (!string.Equals(device.ProtocolProfile.Model, "T-PLUS", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("این عملیات فقط برای T-PLUS است.");
+            return device;
+        }
+        private void readKeysButton_Click(object sender, EventArgs e) => Run(() => RequireTPlus().RequestHotkeyMappingsFromDevice());
+        private void sendKeysButton_Click(object sender, EventArgs e) => Run(() => Confirm("کلیدهای دارای PLU صفر پاک می‌شوند.", () =>
+        {
+            var mappings = ParseKeys();
+            HotkeyMapping.ValidateFull(mappings);
+            RequireTPlus().SendHotkeyMappingsToDevice(mappings);
+        }));
+        private void boothButton_Click(object sender, EventArgs e) => Run(() => RequireDevice().SendParametersToDevice(new List<Parameter> { new Parameter(ParameterType.BoothName, booth.Text) }));
+        private void readParametersButton_Click(object sender, EventArgs e) => Run(() => RequireDevice().RequestParametersFromDevice());
+        private void timeButton_Click(object sender, EventArgs e) => Run(() => RequireDevice().SetDeviceDateTime(DateTime.Now));
+        private void messageButton_Click(object sender, EventArgs e) => Run(() => RequireDevice().ShowManualDeviceMessage(message.Text, "SADR", 5, true, beep.Checked));
+        private void resetButton_Click(object sender, EventArgs e) => Run(() => Confirm("ریست شماره فاکتور ممکن است باعث تعارض شناسه فروش شود. فقط روی ترازوی آزمایشگاهی.", () => RequireDevice().ResetDeviceInvoiceNumber()));
+        private void usernameButton_Click(object sender, EventArgs e) => Run(() => RequireDevice().SetDeviceUserName((UserType)user.SelectedItem, username.Text));
+        private void passwordButton_Click(object sender, EventArgs e) => Run(() => Confirm("رمز کاربر ترازو تغییر خواهد کرد.", () =>
+        {
+            try { RequireDevice().ChangeDeviceUserPassword(oldPassword.Text, newPassword.Text, (UserType)user.SelectedItem); }
+            finally { oldPassword.Clear(); newPassword.Clear(); }
+        }));
+        private void refresh_Tick(object sender, EventArgs e) => Run(RefreshDevices);
+        private void clearLogButton_Click(object sender, EventArgs e) => log.Clear();
+        private void exportLogButton_Click(object sender, EventArgs e) => Run(() =>
+        {
+            if (saveLogDialog.ShowDialog(this) == DialogResult.OK)
+                System.IO.File.WriteAllText(saveLogDialog.FileName, log.Text, new System.Text.UTF8Encoding(true));
+        });
 
         private void Confirm(string text, Action action)
         {
@@ -248,7 +199,7 @@ namespace SadrRetailScaleSDK.Direct
         }
 
         private static uint UInt(string value) => uint.Parse(value.Trim(), NumberStyles.None, CultureInfo.InvariantCulture);
-        private static string Describe(SibeSadr_Device d) => d == null ? "-" : d.ID + " | " + d.Name + " | " + d.ClientIP;
+        private static string Describe(SibeSadr_Device d) => d == null ? "-" : d.ID + " | " + d.Name + " | " + d.ProtocolProfile.Model + " | " + d.ClientIP;
         private void WriteLog(string text)
         {
             if (closing || IsDisposed || !IsHandleCreated) return;

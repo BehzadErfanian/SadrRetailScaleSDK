@@ -435,3 +435,5 @@ Libraries/*.xml
 *.sdl
 *.zip
 /dist/
+
+/Libraries/SHA256SUMS-approved.txt

@@ -1,9 +1,10 @@
-# Approved SDK dependencies
+# Approved protected dependencies
 
-Place exactly these approved .NET Framework 4.8 binaries here:
+Only the protected (obfuscated) production build of the following two assemblies may be used in the SDK:
+
 - SibeSadrServer.SadrGroup.ir.dll
 - SadrCommunicationDiagnostics.dll
 
-Do not substitute the historic binary from an old customer integration. Obtain both files from the same approved engine build. Do not copy the full application output directory, source code, private keys, debug symbols, configuration files or any unrelated scale drivers.
+Obtain the approved protected pair and its SHA-256 manifest from SADR. Stage the pair using `Build/Stage-Libraries.ps1 -ProtectedDirectory ... -ProtectedHashManifest ...`. The build verifies staged hashes. Hashes detect changes relative to the supplied trusted manifest; they do not independently prove obfuscation or publisher identity. Never create an approval manifest from an arbitrary local build.
 
-The DLLs are intentionally not included in this development snapshot. The official package will carry a version and SHA-256 manifest.
+Public API names must remain usable by external applications. No normal Debug/Release DLL, PDB, source, full application output or unrelated drivers may be distributed. The binaries are not included in this development snapshot.

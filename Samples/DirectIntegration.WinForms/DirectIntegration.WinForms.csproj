@@ -25,7 +25,9 @@
       <Private>true</Private>
     </Reference>
     <Compile Include="Program.cs"/>
-    <Compile Include="TesterForm.cs"/>
+    <Compile Include="TesterForm.cs"><SubType>Form</SubType></Compile>
+    <Compile Include="TesterForm.Designer.cs"><DependentUpon>TesterForm.cs</DependentUpon></Compile>
+    <EmbeddedResource Include="TesterForm.resx"><DependentUpon>TesterForm.cs</DependentUpon></EmbeddedResource>
     <None Include="App.config"/>
   </ItemGroup>
   <Target Name="CheckApprovedLibraries" BeforeTargets="ResolveReferences">
