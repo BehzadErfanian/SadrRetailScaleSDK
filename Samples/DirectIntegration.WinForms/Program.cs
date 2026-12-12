@@ -31,12 +31,16 @@ namespace SadrRetailScaleSDK.Direct
                     using (var server = new SibeSadr_Server { Port = 0 })
                     {
                         if (server.SalesMode != SalesReceiveMode.ApplicationManaged) throw new InvalidOperationException("Runtime default changed.");
+                        if (server.ConnectionMode != PlusConnectionMode.Automatic) throw new InvalidOperationException("Runtime connection default changed.");
+                        server.ConnectionMode = PlusConnectionMode.Manual;
+                        server.TransportAccepted += device => { };
                         server.SalesMode = SalesReceiveMode.AutomaticAck;
                         server.CompleteInvoiceReceived += (device, invoice) => { };
                         server.Open();
                         if (!server.IsOpen) throw new InvalidOperationException("Listener did not start.");
                         server.Close();
                         server.SalesMode = SalesReceiveMode.NoAck;
+                        server.ConnectionMode = PlusConnectionMode.Automatic;
                     }
                     var assembly = typeof(SibeSadr_Server).Assembly;
                     if (assembly.GetReferencedAssemblies().Any(r => r.Name == "SadrScales.Runtime" || r.Name == "SadrSQLConnection" || r.Name == "SadrLabelScale"))
