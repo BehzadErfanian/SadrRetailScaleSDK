@@ -402,13 +402,13 @@ namespace SadrRetailScaleSDK.Direct
             this.salesMode.DropDownStyle = ComboBoxStyle.DropDownList;
             this.salesMode.Margin = new Padding(4, 7, 4, 3);
             this.salesMode.Items.AddRange(new object[] { "ACK خودکار", "بدون ACK (آزمایشی)" });
-            this.apiTips.SetToolTip(this.salesMode, "SalesMode — قبل از Open تنظیم شود.");
+            this.apiTips.SetToolTip(this.salesMode, "AutomaticSalesAck — قبل از Open تنظیم شود.");
             this.connectionMode.Name = "connectionMode";
             this.connectionMode.Width = 175;
             this.connectionMode.DropDownStyle = ComboBoxStyle.DropDownList;
             this.connectionMode.Margin = new Padding(4, 7, 4, 3);
-            this.connectionMode.Items.AddRange(new object[] { "اتصال خودکار", "اتصال دستی" });
-            this.apiTips.SetToolTip(this.connectionMode, "ConnectionMode — قبل از Open تنظیم شود.");
+            this.connectionMode.Items.AddRange(new object[] { "Standard", "HighDensity" });
+            this.apiTips.SetToolTip(this.connectionMode, "NetworkProfile — قبل از Open تنظیم شود.");
             this.startButton.Name = "startButton";
             this.startButton.Text = "شروع سرور";
             this.startButton.AutoSize = true;
@@ -425,7 +425,7 @@ namespace SadrRetailScaleSDK.Direct
             this.startButton.FlatAppearance.BorderColor = Color.FromArgb(208, 217, 227);
             this.startButton.FlatAppearance.BorderSize = 0;
             this.startButton.Click += new EventHandler(this.startButton_Click);
-            this.apiTips.SetToolTip(this.startButton, "SibeSadr_Server.Open()");
+            this.apiTips.SetToolTip(this.startButton, "SadrScaleManager.Open()");
             this.stopButton.Name = "stopButton";
             this.stopButton.Text = "توقف";
             this.stopButton.AutoSize = true;
@@ -494,7 +494,7 @@ namespace SadrRetailScaleSDK.Direct
             this.connectButton.FlatAppearance.BorderColor = Color.FromArgb(208, 217, 227);
             this.connectButton.FlatAppearance.BorderSize = 1;
             this.connectButton.Click += new EventHandler(this.connectButton_Click);
-            this.apiTips.SetToolTip(this.connectButton, "Connect(IPAddress, port) — پس از برقراری اتصال ورودی");
+            this.apiTips.SetToolTip(this.connectButton, "ConnectAsync(IPAddress, CancellationToken) — اتصال ورودی ترازو به پورت SDK");
             this.disconnectButton.Name = "disconnectButton";
             this.disconnectButton.Text = "قطع ارتباط";
             this.disconnectButton.AutoSize = true;
@@ -511,7 +511,7 @@ namespace SadrRetailScaleSDK.Direct
             this.disconnectButton.FlatAppearance.BorderColor = Color.FromArgb(208, 217, 227);
             this.disconnectButton.FlatAppearance.BorderSize = 1;
             this.disconnectButton.Click += new EventHandler(this.disconnectButton_Click);
-            this.apiTips.SetToolTip(this.disconnectButton, "SoftDisconnect()");
+            this.apiTips.SetToolTip(this.disconnectButton, "Disconnect(IPAddress)");
             this.tabs.Name = "tabs";
             this.tabs.Dock = DockStyle.Fill;
             this.tabs.Padding = new Point(15, 8);
@@ -565,7 +565,7 @@ namespace SadrRetailScaleSDK.Direct
             this.readDeviceInfoButton.BackColor = Color.FromArgb(25, 47, 76);
             this.readDeviceInfoButton.ForeColor = Color.White;
             this.readDeviceInfoButton.Click += new EventHandler(this.readDeviceInfoButton_Click);
-            this.apiTips.SetToolTip(this.readDeviceInfoButton, "RequestParametersFromDevice() — دریافت شماره و نام واقعی ترازو");
+            this.apiTips.SetToolTip(this.readDeviceInfoButton, "ReadParametersAsync — دریافت شماره و نام واقعی ترازو");
             this.deviceActions.Controls.Add(this.readDeviceInfoButton);
             this.devices.Name = "devices";
             this.devices.Dock = DockStyle.Fill;
@@ -671,7 +671,7 @@ namespace SadrRetailScaleSDK.Direct
             this.salesLayout.Padding = new Padding(0);
             this.salesPage.Controls.Add(this.salesLayout);
             this.salesHint.Name = "salesHint";
-            this.salesHint.Text = "CompleteInvoiceReceived | فاکتور کامل در حافظه نمایش داده می‌شود؛ هیچ ثبت دیتابیس انجام نمی‌شود.";
+            this.salesHint.Text = "InvoiceReceived | فاکتور کامل در حافظه نمایش داده می‌شود؛ هیچ ثبت دیتابیس انجام نمی‌شود.";
             this.salesHint.AutoSize = true;
             this.salesHint.RightToLeft = RightToLeft.Yes;
             this.salesHint.Margin = new Padding(0);
@@ -966,7 +966,7 @@ namespace SadrRetailScaleSDK.Direct
             this.sendProductsButton.FlatAppearance.BorderColor = Color.FromArgb(208, 217, 227);
             this.sendProductsButton.FlatAppearance.BorderSize = 0;
             this.sendProductsButton.Click += new EventHandler(this.sendProductsButton_Click);
-            this.apiTips.SetToolTip(this.sendProductsButton, "SendPluSetToDevice(list, false) — بر اساس PLU ID");
+            this.apiTips.SetToolTip(this.sendProductsButton, "SendProductsAsync(address, list, false) — بر اساس PLU ID");
             this.sendProductsAndKeysButton.Name = "sendProductsAndKeysButton";
             this.sendProductsAndKeysButton.Text = "ارسال کالا و کلید سریع";
             this.sendProductsAndKeysButton.AutoSize = true;
@@ -983,7 +983,7 @@ namespace SadrRetailScaleSDK.Direct
             this.sendProductsAndKeysButton.FlatAppearance.BorderColor = Color.FromArgb(208, 217, 227);
             this.sendProductsAndKeysButton.FlatAppearance.BorderSize = 0;
             this.sendProductsAndKeysButton.Click += new EventHandler(this.sendProductsAndKeysButton_Click);
-            this.apiTips.SetToolTip(this.sendProductsAndKeysButton, "SendPluAndHotkeysToDevice — PLU Confirm then all 140 keys");
+            this.apiTips.SetToolTip(this.sendProductsAndKeysButton, "SendProductsAndHotkeysAsync — PLU Confirm then all 140 keys");
             this.readProductsButton.Name = "readProductsButton";
             this.readProductsButton.Text = "دریافت کالا";
             this.readProductsButton.AutoSize = true;
@@ -1000,7 +1000,7 @@ namespace SadrRetailScaleSDK.Direct
             this.readProductsButton.FlatAppearance.BorderColor = Color.FromArgb(208, 217, 227);
             this.readProductsButton.FlatAppearance.BorderSize = 1;
             this.readProductsButton.Click += new EventHandler(this.readProductsButton_Click);
-            this.apiTips.SetToolTip(this.readProductsButton, "RequestPluSetFromDevice()");
+            this.apiTips.SetToolTip(this.readProductsButton, "ReadProductsAsync");
             this.replaceProductsButton.Name = "replaceProductsButton";
             this.replaceProductsButton.Text = "جایگزینی کامل";
             this.replaceProductsButton.AutoSize = true;
@@ -1017,7 +1017,7 @@ namespace SadrRetailScaleSDK.Direct
             this.replaceProductsButton.FlatAppearance.BorderColor = Color.FromArgb(208, 217, 227);
             this.replaceProductsButton.FlatAppearance.BorderSize = 1;
             this.replaceProductsButton.Click += new EventHandler(this.replaceProductsButton_Click);
-            this.apiTips.SetToolTip(this.replaceProductsButton, "SendPluSetToDevice(list, true)");
+            this.apiTips.SetToolTip(this.replaceProductsButton, "SendProductsAsync(address, list, true)");
             this.replaceProductsButton.ForeColor = Color.FromArgb(170, 52, 39);
             this.productBar.Controls.Add(this.sampleProductsButton);
             this.productBar.Controls.Add(this.sendProductsButton);
@@ -1208,7 +1208,7 @@ namespace SadrRetailScaleSDK.Direct
             this.sendKeysButton.FlatAppearance.BorderColor = Color.FromArgb(208, 217, 227);
             this.sendKeysButton.FlatAppearance.BorderSize = 0;
             this.sendKeysButton.Click += new EventHandler(this.sendKeysButton_Click);
-            this.apiTips.SetToolTip(this.sendKeysButton, "SendHotkeyMappingsToDevice(mappings)");
+            this.apiTips.SetToolTip(this.sendKeysButton, "SendHotkeysAsync");
             this.readKeysButton.Name = "readKeysButton";
             this.readKeysButton.Text = "دریافت کلیدها";
             this.readKeysButton.AutoSize = true;
@@ -1225,7 +1225,7 @@ namespace SadrRetailScaleSDK.Direct
             this.readKeysButton.FlatAppearance.BorderColor = Color.FromArgb(208, 217, 227);
             this.readKeysButton.FlatAppearance.BorderSize = 1;
             this.readKeysButton.Click += new EventHandler(this.readKeysButton_Click);
-            this.apiTips.SetToolTip(this.readKeysButton, "RequestHotkeyMappingsFromDevice()");
+            this.apiTips.SetToolTip(this.readKeysButton, "ReadHotkeysAsync");
             this.keyBar.Controls.Add(this.sampleKeysButton);
             this.keyBar.Controls.Add(this.sendKeysButton);
             this.keyBar.Controls.Add(this.readKeysButton);
@@ -1312,7 +1312,7 @@ namespace SadrRetailScaleSDK.Direct
             this.sendParametersButton.FlatAppearance.MouseDownBackColor = Color.FromArgb(18, 35, 58);
             this.sendParametersButton.EnabledChanged += new EventHandler(this.Button_EnabledChanged);
             this.sendParametersButton.Click += new EventHandler(this.sendParametersButton_Click);
-            this.apiTips.SetToolTip(this.sendParametersButton, "SendParametersToDevice(List<Parameter>)");
+            this.apiTips.SetToolTip(this.sendParametersButton, "SendParametersAsync");
             this.parameterBar.Controls.Add(this.sendParametersButton);
             this.parameterGrid.Name = "parameterGrid";
             this.parameterGrid.Dock = DockStyle.Fill;
@@ -1398,7 +1398,7 @@ namespace SadrRetailScaleSDK.Direct
             this.readParametersButton.FlatAppearance.BorderColor = Color.FromArgb(208, 217, 227);
             this.readParametersButton.FlatAppearance.BorderSize = 1;
             this.readParametersButton.Click += new EventHandler(this.readParametersButton_Click);
-            this.apiTips.SetToolTip(this.readParametersButton, "RequestParametersFromDevice()");
+            this.apiTips.SetToolTip(this.readParametersButton, "ReadParametersAsync");
             this.timeButton.Name = "timeButton";
             this.timeButton.Text = "تنظیم ساعت";
             this.timeButton.AutoSize = true;
@@ -1415,7 +1415,7 @@ namespace SadrRetailScaleSDK.Direct
             this.timeButton.FlatAppearance.BorderColor = Color.FromArgb(208, 217, 227);
             this.timeButton.FlatAppearance.BorderSize = 1;
             this.timeButton.Click += new EventHandler(this.timeButton_Click);
-            this.apiTips.SetToolTip(this.timeButton, "SetDeviceDateTime(DateTime.Now)");
+            this.apiTips.SetToolTip(this.timeButton, "SetDateTimeAsync");
             this.lockButton.Name = "lockButton";
             this.lockButton.Text = "قفل ترازو";
             this.lockButton.AutoSize = true;
@@ -1432,7 +1432,7 @@ namespace SadrRetailScaleSDK.Direct
             this.lockButton.FlatAppearance.BorderColor = Color.FromArgb(208, 217, 227);
             this.lockButton.FlatAppearance.BorderSize = 1;
             this.lockButton.Click += new EventHandler(this.lockButton_Click);
-            this.apiTips.SetToolTip(this.lockButton, "SetScaleLock(true)");
+            this.apiTips.SetToolTip(this.lockButton, "LockAsync");
             this.unlockButton.Name = "unlockButton";
             this.unlockButton.Text = "باز کردن قفل";
             this.unlockButton.AutoSize = true;
@@ -1449,7 +1449,7 @@ namespace SadrRetailScaleSDK.Direct
             this.unlockButton.FlatAppearance.BorderColor = Color.FromArgb(208, 217, 227);
             this.unlockButton.FlatAppearance.BorderSize = 1;
             this.unlockButton.Click += new EventHandler(this.unlockButton_Click);
-            this.apiTips.SetToolTip(this.unlockButton, "SetScaleLock(false)");
+            this.apiTips.SetToolTip(this.unlockButton, "UnlockAsync");
             this.readUserButton.Name = "readUserButton";
             this.readUserButton.Text = "دریافت کاربر";
             this.readUserButton.AutoSize = true;
@@ -1466,7 +1466,7 @@ namespace SadrRetailScaleSDK.Direct
             this.readUserButton.FlatAppearance.BorderColor = Color.FromArgb(208, 217, 227);
             this.readUserButton.FlatAppearance.BorderSize = 1;
             this.readUserButton.Click += new EventHandler(this.readUserButton_Click);
-            this.apiTips.SetToolTip(this.readUserButton, "RequestUserFromDevice");
+            this.apiTips.SetToolTip(this.readUserButton, "ReadUserAsync");
             this.writeUserButton.Name = "writeUserButton";
             this.writeUserButton.Text = "ارسال مشخصات و دسترسی‌ها";
             this.writeUserButton.AutoSize = true;
@@ -1483,7 +1483,7 @@ namespace SadrRetailScaleSDK.Direct
             this.writeUserButton.FlatAppearance.BorderColor = Color.FromArgb(208, 217, 227);
             this.writeUserButton.FlatAppearance.BorderSize = 1;
             this.writeUserButton.Click += new EventHandler(this.writeUserButton_Click);
-            this.apiTips.SetToolTip(this.writeUserButton, "SendUserToDevice");
+            this.apiTips.SetToolTip(this.writeUserButton, "WriteUserAsync");
             this.generalGroupFlow.Controls.Add(this.timeButton);
             this.generalGroupFlow.Controls.Add(this.lockButton);
             this.generalGroupFlow.Controls.Add(this.unlockButton);
@@ -1536,7 +1536,7 @@ namespace SadrRetailScaleSDK.Direct
             this.messageButton.FlatAppearance.BorderColor = Color.FromArgb(208, 217, 227);
             this.messageButton.FlatAppearance.BorderSize = 1;
             this.messageButton.Click += new EventHandler(this.messageButton_Click);
-            this.apiTips.SetToolTip(this.messageButton, "ShowManualDeviceMessage(message, title, duration, closeByKey, beep)");
+            this.apiTips.SetToolTip(this.messageButton, "ShowMessageAsync");
             this.messageTitleLabel.Text = "عنوان پیام";
             this.messageTitleLabel.AutoSize = true;
             this.messageTitleLabel.Margin = new Padding(5, 9, 5, 3);
@@ -1619,7 +1619,7 @@ namespace SadrRetailScaleSDK.Direct
             this.usernameButton.FlatAppearance.BorderColor = Color.FromArgb(208, 217, 227);
             this.usernameButton.FlatAppearance.BorderSize = 1;
             this.usernameButton.Click += new EventHandler(this.usernameButton_Click);
-            this.apiTips.SetToolTip(this.usernameButton, "SetDeviceUserName(...)");
+            this.apiTips.SetToolTip(this.usernameButton, "SetUsernameAsync");
             this.oldPasswordLabel.Name = "oldPasswordLabel";
             this.oldPasswordLabel.Text = "رمز قبلی";
             this.oldPasswordLabel.AutoSize = true;
@@ -1654,7 +1654,7 @@ namespace SadrRetailScaleSDK.Direct
             this.passwordButton.FlatAppearance.BorderColor = Color.FromArgb(208, 217, 227);
             this.passwordButton.FlatAppearance.BorderSize = 1;
             this.passwordButton.Click += new EventHandler(this.passwordButton_Click);
-            this.apiTips.SetToolTip(this.passwordButton, "ChangeDeviceUserPassword(...)");
+            this.apiTips.SetToolTip(this.passwordButton, "ChangePasswordAsync");
             this.userGroupFlow.Controls.Add(this.userLabel);
             this.userGroupFlow.Controls.Add(this.user);
             this.userGroupFlow.Controls.Add(this.usernameLabel);
