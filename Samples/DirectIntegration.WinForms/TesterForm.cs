@@ -13,9 +13,7 @@ namespace SadrRetailScaleSDK.Direct
     public partial class TesterForm : Form
     {
         private SibeSadr_Server server;
-        private int salesNotified;
-        private StandaloneSalesInbox salesInbox;
-        private string consumerDirectory;
+        private const int MaximumDisplayedSales = 2000;
         private volatile bool closing;
 
         public TesterForm()
@@ -28,7 +26,7 @@ namespace SadrRetailScaleSDK.Direct
             user.DataSource = Enum.GetValues(typeof(UserType));
             if (string.IsNullOrEmpty(keys.Text))
                 keys.Text = string.Join(Environment.NewLine, Enumerable.Range(1, 140).Select(i => i + ";" + (i == 1 ? "1" : "0")));
-            salesDirectory.Text = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SADR", "RetailScaleSDK", "Lab");
+            salesMode.SelectedIndex = 0;
             refresh.Start();
         }
 
@@ -112,29 +110,16 @@ namespace SadrRetailScaleSDK.Direct
             candidate.ManualDeviceMessageRejected += d => WriteLog("Message rejected: " + Describe(d));
             candidate.UserNameWriteConfirmed += d => WriteLog("Username write confirmed: " + Describe(d));
             candidate.UserPasswordChanged += (d, value) => WriteLog("Password change response: " + Describe(d));
-            if (!enableSales.Checked) candidate.SaleRecordsReceived += (d, records) => {
-                // Never acknowledge unpersisted sales. This is not a production acceptance handler.
-                if (System.Threading.Interlocked.Exchange(ref salesNotified, 1) == 0)
-                    WriteLog("SALE NOT ACKNOWLEDGED: preview mode, records in first packet=" + (records == null ? 0 : records.Count));
-                return string.Empty;
-            };
+            candidate.SalesMode = salesMode.SelectedIndex == 1 ? SalesReceiveMode.NoAck : SalesReceiveMode.AutomaticAck;
+            candidate.CompleteInvoiceReceived += OnCompleteInvoiceReceived;
             try {
-                if (enableSales.Checked)
-                {
-                    if (string.IsNullOrWhiteSpace(salesDirectory.Text)) throw new ArgumentException("مسیر ذخیره فروش را مشخص کنید.");
-                    string root = System.IO.Path.GetFullPath(salesDirectory.Text.Trim());
-                    consumerDirectory = System.IO.Path.Combine(root, "Consumer");
-                    System.IO.Directory.CreateDirectory(consumerDirectory);
-                    salesInbox = candidate.EnableStandaloneSales(System.IO.Path.Combine(root, "Inbox"));
-                }
-                candidate.Open();
+                    candidate.Open();
                 server = candidate;
                 port.Enabled = false;
-                enableSales.Enabled = false; salesDirectory.Enabled = false;
-                RefreshSales();
+                salesMode.Enabled = false;
                 WriteLog("Server started on port " + port.Value + " / engine " + server.Version);
             }
-            catch { candidate.Dispose(); server = null; salesInbox = null; consumerDirectory = null; port.Enabled = enableSales.Enabled = salesDirectory.Enabled = true; throw; }
+            catch { candidate.Dispose(); server = null; port.Enabled = salesMode.Enabled = true; throw; }
         }
 
         private void StopServer()
@@ -144,82 +129,59 @@ namespace SadrRetailScaleSDK.Direct
             try { if (current != null) current.Dispose(); }
             finally {
                 devices.Items.Clear(); port.Enabled = true;
-                salesInbox = null; consumerDirectory = null; enableSales.Enabled = salesDirectory.Enabled = true;
-                pendingSales.Items.Clear(); saleDetails.Clear();
-                System.Threading.Interlocked.Exchange(ref salesNotified, 0);
+                salesMode.Enabled = true;
                 if (!closing) WriteLog("Server stopped.");
             }
         }
 
-        private void refreshSalesButton_Click(object sender, EventArgs e) => Run(RefreshSales);
+        private void OnCompleteInvoiceReceived(SibeSadr_Device device, Invoice invoice)
+        {
+            // The DLL has already processed protocol ACK policy. This sample only
+            // displays the event; no database, queue or file is required.
+            if (closing || IsDisposed || !IsHandleCreated) return;
+            var row = new SaleRow(device.ID, invoice.Copy());
+            try
+            {
+                BeginInvoke(new Action(() =>
+                {
+                    if (closing || IsDisposed) return;
+                    bool select = pendingSales.Items.Count == 0;
+                    if (pendingSales.Items.Count >= MaximumDisplayedSales) pendingSales.Items.RemoveAt(0);
+                    pendingSales.Items.Add(row);
+                    if (select) pendingSales.SelectedIndex = 0;
+                    WriteLog("Invoice event: " + row);
+                }));
+            }
+            catch (InvalidOperationException) { }
+        }
 
-        private void RefreshSales()
+        private void clearSalesButton_Click(object sender, EventArgs e)
         {
             pendingSales.Items.Clear();
             saleDetails.Clear();
-            if (salesInbox == null) return;
-            foreach (var sale in salesInbox.ReadPending(100))
-                pendingSales.Items.Add(new SaleRow(sale));
-            if (pendingSales.Items.Count > 0) pendingSales.SelectedIndex = 0;
         }
 
         private void pendingSales_SelectedIndexChanged(object sender, EventArgs e)
         {
             var row = pendingSales.SelectedItem as SaleRow;
             if (row == null) { saleDetails.Clear(); return; }
-            var sale = row.Sale;
-            var invoice = sale.Invoice;
+            var invoice = row.Invoice;
             var text = new System.Text.StringBuilder();
-            text.AppendLine("DeliveryId: " + sale.DeliveryId);
-            text.AppendLine("Device: " + sale.DeviceId + " | FID: " + sale.BusinessFid);
-            text.AppendLine("Type: " + invoice.InvoiceType + " | Model: " + invoice.ScaleModel);
-            text.AppendLine("Date: " + invoice.Date + " | Seller: " + invoice.SellerName);
+            text.AppendLine("Device: " + row.DeviceId + " | Barcode: " + invoice.Factor_Barcode);
+            text.AppendLine("Receipt number: " + invoice.Factor_Number + " | Type: " + invoice.InvoiceType);
+            text.AppendLine("Model: " + invoice.ScaleModel + " | Date: " + invoice.Date + " | Seller: " + invoice.SellerName);
             text.AppendLine("Total: " + invoice.TotalPrice + " | Items: " + invoice.Records.Count);
             foreach (var item in invoice.Records)
                 text.AppendLine(item.PLU_ID + " | " + item.Name + " | " + item.Weight + " | " + item.Quantity + " | " + item.UnitPrice + " | " + item.TotalPrice);
             saleDetails.Text = text.ToString();
         }
 
-        private void saveSaleButton_Click(object sender, EventArgs e) => Run(() =>
-        {
-            var row = pendingSales.SelectedItem as SaleRow;
-            if (salesInbox == null || row == null) throw new InvalidOperationException("ابتدا فاکتور در انتظار را انتخاب کنید.");
-            // Example consumer transaction: persist a deterministic local file first.
-            // A real application commits its own database transaction with unique DeliveryId.
-            var sale = row.Sale;
-            string target = System.IO.Path.Combine(consumerDirectory, sale.DeliveryId + ".json");
-            var serializer = new System.Web.Script.Serialization.JavaScriptSerializer { MaxJsonLength = 32 * 1024 * 1024 };
-            string payload = serializer.Serialize(sale);
-            if (System.IO.File.Exists(target))
-            {
-                if (!string.Equals(System.IO.File.ReadAllText(target), payload, StringComparison.Ordinal))
-                    throw new System.IO.InvalidDataException("Conflicting consumer delivery file.");
-            }
-            else
-            {
-                string temporary = target + "." + Guid.NewGuid().ToString("N") + ".tmp";
-                try
-                {
-                    byte[] bytes = new System.Text.UTF8Encoding(false).GetBytes(payload);
-                    using (var stream = new System.IO.FileStream(temporary, System.IO.FileMode.CreateNew, System.IO.FileAccess.Write, System.IO.FileShare.None, 4096, System.IO.FileOptions.WriteThrough))
-                    {
-                        stream.Write(bytes, 0, bytes.Length);
-                        stream.Flush(true);
-                    }
-                    System.IO.File.Move(temporary, target);
-                }
-                finally { if (System.IO.File.Exists(temporary)) System.IO.File.Delete(temporary); }
-            }
-            salesInbox.ConfirmDelivered(sale.DeliveryId);
-            WriteLog("Consumer saved and confirmed: " + sale.DeliveryId);
-            RefreshSales();
-        });
-
         private sealed class SaleRow
         {
-            public StandaloneSale Sale { get; }
-            public SaleRow(StandaloneSale sale) { Sale = sale; }
-            public override string ToString() => Sale.DeviceId + " | " + Sale.BusinessFid + " | " + Sale.Invoice.InvoiceType + " | " + Sale.Invoice.TotalPrice;
+            public string DeviceId { get; }
+            public Invoice Invoice { get; }
+            public SaleRow(string deviceId, Invoice invoice) { DeviceId = deviceId; Invoice = invoice; }
+            public override string ToString() => DeviceId + " | " + Invoice.Factor_Barcode + " | " + Invoice.InvoiceType + " | " + Invoice.TotalPrice;
         }
 
         private void RequestConnection()

@@ -16,7 +16,6 @@
     <Reference Include="System.Core"/>
     <Reference Include="System.Drawing"/>
     <Reference Include="System.Windows.Forms"/>
-    <Reference Include="System.Web.Extensions"/>
     <Reference Include="SibeSadrServer.SadrGroup.ir">
       <HintPath>..\..\Libraries\SibeSadrServer.SadrGroup.ir.dll</HintPath>
       <Private>true</Private>

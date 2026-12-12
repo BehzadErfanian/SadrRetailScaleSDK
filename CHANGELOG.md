@@ -9,3 +9,5 @@
 - Moved the direct test form to standard WinForms Designer partial class and resource file; added log export and a protected-library hash gate. Sales acceptance remains pending.
 
 - Added Designer-based lab sales inbox browser and durable consumer-save example. Requires a new protected engine candidate; no verified binary or production release yet.
+
+- Replaced the experimental durable inbox with a simple configurable sales ACK mode and complete invoice events. Removed file storage and consumer-confirmation APIs from the sample.
