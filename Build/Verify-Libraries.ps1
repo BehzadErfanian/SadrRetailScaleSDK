@@ -2,7 +2,8 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $folder = Join-Path $root 'Libraries'
 $manifest = Join-Path $folder 'SHA256SUMS-approved.txt'
-$names = @('SibeSadrServer.SadrGroup.ir.dll','SadrCommunicationDiagnostics.dll')
+$names = @('SadrScaleSDK.dll','SadrCommunicationDiagnostics.dll')
+if (Test-Path -LiteralPath (Join-Path $folder 'SibeSadrServer.SadrGroup.ir.dll')) { throw 'Internal engine is forbidden in Developer staging.' }
 if (!(Test-Path -LiteralPath $manifest -PathType Leaf)) { throw 'Stage the approved protected pair first.' }
 $expected = @{}
 foreach ($line in Get-Content -LiteralPath $manifest -Encoding ASCII) {
