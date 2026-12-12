@@ -2,7 +2,7 @@ param([ValidateSet('Debug','Release')][string]$Configuration='Release',[string]$
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 & (Join-Path $PSScriptRoot 'Verify-Libraries.ps1')
-foreach($name in @('SibeSadrServer.SadrGroup.ir.dll','SadrCommunicationDiagnostics.dll')){
+foreach($name in @('SadrScaleSDK.dll','SadrCommunicationDiagnostics.dll')){
     if(!(Test-Path -LiteralPath (Join-Path $root "Libraries\$name"))){throw "Stage approved DLL first: $name"}
 }
 $msbuild=Get-Command msbuild.exe -ErrorAction SilentlyContinue
@@ -12,5 +12,11 @@ if($MsBuildPath){$exe=(Resolve-Path -LiteralPath $MsBuildPath).Path}elseif($msbu
     $exe=& $vswhere -latest -products '*' -requires Microsoft.Component.MSBuild -find 'MSBuild\Current\Bin\MSBuild.exe' | Select-Object -First 1
 }
 if(!$exe){throw 'MSBuild not found.'}
+$sample = Join-Path $root 'Samples\DirectIntegration.WinForms'
+# Remove prior build output that may contain the internal assembly.
+foreach ($folder in @('bin','obj')) {
+    $target = Join-Path $sample $folder
+    if (Test-Path -LiteralPath $target) { Remove-Item -LiteralPath $target -Recurse -Force }
+}
 & $exe (Join-Path $root 'SadrRetailScaleSDK.sln') /m /t:Rebuild "/p:Configuration=$Configuration" '/p:Platform=Any CPU'
 if($LASTEXITCODE -ne 0){throw "Build failed: $LASTEXITCODE"}
