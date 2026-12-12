@@ -1048,7 +1048,7 @@ namespace SadrRetailScaleSDK.Direct
             this.productType.Items.AddRange(new object[] { "وزنی", "تعدادی" });
             this.products.Columns.Add(this.productType);
             this.productVirtualCode.Name = "productVirtualCode";
-            this.productVirtualCode.HeaderText = "کد مجازی";
+            this.productVirtualCode.HeaderText = "کد کالا";
             this.productVirtualCode.Width = 110;
             this.productVirtualCode.MinimumWidth = 85;
             this.productVirtualCode.SortMode = DataGridViewColumnSortMode.NotSortable;
