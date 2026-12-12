@@ -201,7 +201,7 @@ namespace SadrRetailScaleSDK.Direct
             port.Enabled = salesMode.Enabled = connectionMode.Enabled = !running && !stopping;
             connectButton.Enabled = retryButton.Enabled = cancelButton.Enabled = running;
             disconnectButton.Enabled = running && row != null;
-            duplicateButton.Enabled = connected;
+            duplicateButton.Enabled = running && row != null;
             sendProductsButton.Enabled = replaceProductsButton.Enabled = readProductsButton.Enabled = connected;
             readKeysButton.Enabled = sendKeysButton.Enabled = sendProductsAndKeysButton.Enabled = tplus;
             readDeviceInfoButton.Enabled = readParametersButton.Enabled = connected;
@@ -282,7 +282,7 @@ namespace SadrRetailScaleSDK.Direct
             try
             {
                 var current = DetachServer(); UpdateConnectionState();
-                if (current != null) await Task.Run(() => { current.Close(); current.Dispose(); });
+                if (current != null) await Task.Run(() => { try { current.Close(); } finally { current.Dispose(); } });
                 WriteLog("SDK Close / Dispose");
             }
             catch (Exception ex) { WriteLog("خطا: " + ex.Message); }
@@ -444,7 +444,8 @@ namespace SadrRetailScaleSDK.Direct
             MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
         private async Task TestDuplicate()
         {
-            var row = RequireDevice(); var current = server;
+            var row = SelectedDeviceRow; var current = server;
+            if (row == null || current == null) throw new InvalidOperationException("ترازوی مقصد را انتخاب کنید.");
             var first = current.ReadProductsAsync(row.Address);
             var second = current.ReadProductsAsync(row.Address);
             WriteLog("Duplicate probe | Immediate=" + second.IsCompleted);
