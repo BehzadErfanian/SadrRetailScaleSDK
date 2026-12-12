@@ -4,33 +4,47 @@ using System.Drawing;
 using System.Globalization;
 using System.Linq;
 using System.Net;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
-using SibeSadr;
+using SadrScaleSDK;
 
 namespace SadrRetailScaleSDK.Direct
 {
-    // Direct calls into the official engine. No protocol implementation or compatibility wrapper.
+    // Consumer application: only the public Developer Edition API is referenced.
     public partial class TesterForm : Form
     {
-        private SibeSadr_Server server;
-        private const int MaximumDisplayedSales = 2000;
+        private SadrScaleManager server;
         private volatile bool closing;
-        private SibeSadr_Device settingsDevice;
-        private SibeSadr_Device settingsReadPending;
-        private bool refreshingDevices;
-        private bool showSettingsAfterRead;
-        private SibeSadr_Device userSnapshotDevice;
+        private bool stopping, refreshingDevices;
+        private string settingsSession, userSession;
+        private IPAddress settingsAddress, userAddress;
         private DeviceUser userSnapshot;
-        private SibeSadr_Device userReadDevice;
-        private UserType userReadType;
+        private const int MaximumDisplayedSales = 2000, MaximumPendingSales = 4096;
+        private readonly object inbox = new object();
+        private readonly Queue<SaleRow> saleInbox = new Queue<SaleRow>();
+        private readonly Queue<ScaleConnectionStatus> stateInbox = new Queue<ScaleConnectionStatus>();
+        private readonly Dictionary<IPAddress, CancellationTokenSource> connecting = new Dictionary<IPAddress, CancellationTokenSource>();
+        private long displayDrops, stateDisplayDrops, lastSdkDrops, lastFailures, lastDisplayDrops, lastStateDisplayDrops;
+        private int generation;
+        private Button retryButton, cancelButton, duplicateButton;
 
         public TesterForm()
         {
             InitializeComponent();
+            retryButton = AddAction("تلاش مجدد", async () => await RequestConnection(true));
+            cancelButton = AddAction("لغو اتصال اولیه", () => { CancelInitial(); return Task.CompletedTask; });
+            duplicateButton = AddAction("تست دو درخواست هم‌زمان (خواندن کالا)", TestDuplicate);
         }
 
-        // WinForms renders disabled text using system colors, ignoring the
-        // white ForeColor on a dark button. Switch the entire palette instead.
+        private Button AddAction(string title, Func<Task> action)
+        {
+            var b = new Button { Text = title, AutoSize = true, MinimumSize = new Size(94, 34), Margin = new Padding(4) };
+            b.Click += async (s, e) => await RunAsync(action);
+            deviceActions.Controls.Add(b);
+            return b;
+        }
+
         private void Button_EnabledChanged(object sender, EventArgs e)
         {
             var button = (Button)sender;
@@ -60,29 +74,33 @@ namespace SadrRetailScaleSDK.Direct
             }
         }
 
+
         private void TesterForm_Load(object sender, EventArgs e)
         {
             user.DataSource = Enum.GetValues(typeof(UserType));
             user.SelectedIndexChanged += (s, e2) => { ClearUserSnapshot(); UpdateConnectionState(); };
-            LoadSampleProducts();
-            LoadSampleKeys();
+            LoadSampleProducts(); LoadSampleKeys();
             salesMode.SelectedIndex = 0;
-            connectionMode.SelectedIndex = 0;
+            connectionMode.SelectedIndex = 1;
+            refresh.Interval = 250;
             UpdateConnectionState();
             refresh.Start();
         }
 
         private void TesterForm_FormClosing(object sender, FormClosingEventArgs e)
         {
-            closing = true;
-            refresh.Stop();
-            try { StopServer(); } catch (Exception ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+            closing = true; refresh.Stop();
+            try { StopServer(); } catch (Exception ex) { System.Diagnostics.Trace.WriteLine(ex); }
         }
 
         private void Run(Action action)
         {
-            try { action(); }
-            catch (Exception ex) { WriteLog("خطا: " + ex.Message); }
+            try { action(); } catch (Exception ex) { WriteLog("خطا: " + ex.Message); }
+        }
+        private async Task RunAsync(Func<Task> action)
+        {
+            try { await action(); } catch (Exception ex) { WriteLog("خطا: " + ex.Message); }
+            finally { if (!closing) UpdateConnectionState(); }
         }
 
         private void sampleProductsButton_Click(object sender, EventArgs e) => LoadSampleProducts();
@@ -90,16 +108,7 @@ namespace SadrRetailScaleSDK.Direct
         private void devices_CurrentCellChanged(object sender, EventArgs e)
         {
             if (refreshingDevices) return;
-            var selected = SelectedDeviceRow;
-            if (settingsReadPending != null && (selected == null || settingsReadPending != selected.Device))
-                settingsReadPending = null;
-            if (settingsDevice != (selected == null ? null : selected.Device))
-            {
-                settingsDevice = null;
-                parameterGrid.Rows.Clear();
-                parameterHint.Text = "برای نمایش مقادیر واقعی، تنظیمات را از ترازوی انتخاب‌شده دریافت کنید.";
-            }
-            UpdateConnectionState();
+            InvalidateSnapshots(); UpdateConnectionState();
         }
 
         private void LoadSampleProducts()
@@ -161,161 +170,418 @@ namespace SadrRetailScaleSDK.Direct
                 keys.Rows.Add(i, i <= 6 ? i : 0);
         }
 
+
+        private DeviceRow SelectedDeviceRow => devices.CurrentRow == null ? null : devices.CurrentRow.Tag as DeviceRow;
+        private bool IsCurrent(IPAddress address, string session)
+        {
+            var row = SelectedDeviceRow;
+            return server != null && row != null && Equals(row.Address, address) &&
+                row.Status != null && row.Status.IsConnected && row.Status.SessionId == session &&
+                server.GetConnectionState(address).SessionId == session && server.GetConnectionState(address).IsConnected;
+        }
+
+        private void InvalidateSnapshots()
+        {
+            if (settingsAddress != null && !IsCurrent(settingsAddress, settingsSession))
+            {
+                settingsAddress = null; settingsSession = null; parameterGrid.Rows.Clear();
+                parameterHint.Text = "ابتدا تنظیمات نشست جاری را دریافت کنید.";
+            }
+            if (userAddress != null && !IsCurrent(userAddress, userSession)) ClearUserSnapshot();
+        }
+
         private void UpdateConnectionState()
         {
-            bool running = server != null;
+            if (closing) return;
+            bool running = server != null && !stopping;
             var row = SelectedDeviceRow;
-            bool connected = running && row != null && row.Online && row.Device.isAuthenticated && !row.Device.MaintenanceMode;
-            bool tplus = connected && string.Equals(row.Device.ProtocolProfile.Model, "T-PLUS", StringComparison.OrdinalIgnoreCase);
-            startButton.Enabled = !running;
-            stopButton.Enabled = running;
-            port.Enabled = salesMode.Enabled = connectionMode.Enabled = !running;
-            connectButton.Enabled = running && server.ConnectionMode == PlusConnectionMode.Manual;
-            disconnectButton.Enabled = connected;
+            bool connected = running && row != null && row.Status != null && row.Status.IsConnected;
+            bool tplus = connected && string.Equals(row.Status.Model, "T-PLUS", StringComparison.OrdinalIgnoreCase);
+            startButton.Enabled = !running && !stopping; stopButton.Enabled = running;
+            port.Enabled = salesMode.Enabled = connectionMode.Enabled = !running && !stopping;
+            connectButton.Enabled = retryButton.Enabled = cancelButton.Enabled = running;
+            disconnectButton.Enabled = running && row != null;
+            duplicateButton.Enabled = connected;
             sendProductsButton.Enabled = replaceProductsButton.Enabled = readProductsButton.Enabled = connected;
             readKeysButton.Enabled = sendKeysButton.Enabled = sendProductsAndKeysButton.Enabled = tplus;
-            readDeviceInfoButton.Enabled = readParametersButton.Enabled = connected && settingsReadPending == null;
-            sendParametersButton.Enabled = connected && settingsDevice == row.Device && settingsReadPending == null && parameterGrid.Rows.Count > 0;
+            readDeviceInfoButton.Enabled = readParametersButton.Enabled = connected;
+            sendParametersButton.Enabled = connected && settingsAddress != null && IsCurrent(settingsAddress, settingsSession);
             timeButton.Enabled = messageButton.Enabled = usernameButton.Enabled = passwordButton.Enabled = lockButton.Enabled = unlockButton.Enabled = connected;
-            if (!connected || !ReferenceEquals(userSnapshotDevice, row.Device) ||
-                userSnapshot == null || !(user.SelectedItem is UserType) || userSnapshot.UserID != (UserType)user.SelectedItem)
-                ClearUserSnapshot(false);
-            if (!connected || !ReferenceEquals(userReadDevice, row.Device))
-                userReadDevice = null;
-            readUserButton.Enabled = connected && user.SelectedItem is UserType && userReadDevice == null;
-            bool editableUser = connected && userSnapshot != null && userReadDevice == null;
-            writeUserButton.Enabled = editableUser;
-            userEnabled.Enabled = permUsers.Enabled = permSettings.Enabled = permPrinter.Enabled =
-                permReports.Enabled = permMemory.Enabled = permNetwork.Enabled = editableUser;
-            permPlu.Enabled = editableUser && !tplus;
-            permPlu.Visible = !tplus;
-            int online = devices.Rows.Cast<DataGridViewRow>().Count(r => ((DeviceRow)r.Tag)?.Online == true);
-            serverStatus.Text = running ? "سرور فعال | آنلاین: " + online : "سرور متوقف";
-            activeDevice.Text = row == null ? "ترازوی مقصد: انتخاب نشده" :
-                "ترازوی مقصد: " + row.Device.ClientIP + " | " + row.Device.ProtocolProfile.Model +
-                " | شماره: " + row.ScaleNumber + " | " + (row.Online ? "آنلاین" : "قطع");
-            activeDevice.ForeColor = connected ? Color.FromArgb(21, 118, 78) : Color.FromArgb(100, 116, 139);
-            ShowDeviceDetails(row);
-            serverStatus.ForeColor = running ? Color.FromArgb(21, 118, 78) : Color.FromArgb(100, 116, 139);
+            readUserButton.Enabled = connected && user.SelectedItem is UserType;
+            bool editable = connected && userSnapshot != null && IsCurrent(userAddress, userSession) &&
+                user.SelectedItem is UserType && userSnapshot.UserID == (UserType)user.SelectedItem;
+            writeUserButton.Enabled = userEnabled.Enabled = permUsers.Enabled = permSettings.Enabled =
+                permPrinter.Enabled = permReports.Enabled = permMemory.Enabled = permNetwork.Enabled = editable;
+            permPlu.Enabled = editable && !tplus; permPlu.Visible = !tplus;
+            int online = devices.Rows.Cast<DataGridViewRow>().Count(x => ((DeviceRow)x.Tag)?.Status?.IsConnected == true);
+            serverStatus.Text = stopping ? "در حال توقف" : running ? "SDK فعال | آنلاین: " + online : "SDK متوقف";
+            activeDevice.Text = row == null ? "ترازوی مقصد: انتخاب نشده" : "ترازوی مقصد: " + row.Address + " | " + row.Status?.Model + " | " + row.Status?.State;
+            activeDevice.ForeColor = connected ? Color.SeaGreen : Color.SlateGray;
+            serverStatus.ForeColor = running ? Color.SeaGreen : Color.SlateGray;
+            deviceDetails.Text = row == null ? "ترازوی مقصد را انتخاب کنید." :
+                "IP: " + row.Address + " | ID: " + row.Status?.DeviceId + " | Session: " + row.Status?.SessionId +
+                Environment.NewLine + "Model: " + row.Status?.Model + " | FW: " + row.Status?.FirmwareVersion +
+                Environment.NewLine + "State: " + row.Status?.State + " | Reason: " + row.Status?.Reason +
+                " | Reconnects: " + row.Status?.ReconnectCount + " | Serial: " + row.Serial;
         }
 
-        private void startButton_Click(object sender, EventArgs e) => Run(StartServer);
-        private void stopButton_Click(object sender, EventArgs e) => Run(StopServer);
-        private void connectButton_Click(object sender, EventArgs e) => Run(RequestConnection);
-        private void disconnectButton_Click(object sender, EventArgs e) => Run(() => RequireDevice().SoftDisconnect());
-        private void sendProductsButton_Click(object sender, EventArgs e) => Run(() => RequireDevice().SendPluSetToDevice(ParseProducts(), false));
-        private void sendProductsAndKeysButton_Click(object sender, EventArgs e) => Run(() => Confirm("ابتدا کالاها و پس از تأیید ترازو هر ۱۴۰ کلید سریع ارسال می‌شوند. کلیدهای صفر بدون تخصیص خواهند شد.", () =>
+        private void StartServer()
         {
-            var ids = RequireTPlus().SendPluAndHotkeysToDevice(ParseProducts(), ParseKeys());
-            WriteLog("Combined transfer requested | PLU: " + ids[0] + " | Hotkeys: " + ids[1]);
-        }));
-        private void replaceProductsButton_Click(object sender, EventArgs e) => Run(() => Confirm("تمام کالاهای قبلی ممکن است حذف شوند.", () => RequireDevice().SendPluSetToDevice(ParseProducts(), true)));
-        private void readProductsButton_Click(object sender, EventArgs e) => Run(() => RequireDevice().RequestPluSetFromDevice());
-        private SibeSadr_Device RequireTPlus()
-        {
-            var device = RequireDevice();
-            if (!string.Equals(device.ProtocolProfile.Model, "T-PLUS", StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException("این عملیات فقط برای T-PLUS است.");
-            return device;
-        }
-        private void readKeysButton_Click(object sender, EventArgs e) => Run(() => RequireTPlus().RequestHotkeyMappingsFromDevice());
-        private void sendKeysButton_Click(object sender, EventArgs e) => Run(() => Confirm("کلیدهای دارای PLU صفر پاک می‌شوند.", () =>
-        {
-            var mappings = ParseKeys();
-            HotkeyMapping.ValidateFull(mappings);
-            RequireTPlus().SendHotkeyMappingsToDevice(mappings);
-        }));
-        private void readParametersButton_Click(object sender, EventArgs e) => Run(() => RequestParameterRead(true));
-        private void readDeviceInfoButton_Click(object sender, EventArgs e) => Run(() => RequestParameterRead(false));
-
-        private void RequestParameterRead(bool navigateToSettings)
-        {
-            var device = RequireDevice();
-            settingsReadPending = device;
-            showSettingsAfterRead = navigateToSettings;
-            parameterHint.Text = "در انتظار دریافت تنظیمات از " + Describe(device);
-            UpdateConnectionState();
-            try { device.RequestParametersFromDevice(); }
-            catch { settingsReadPending = null; UpdateConnectionState(); throw; }
-        }
-
-        private void sendParametersButton_Click(object sender, EventArgs e) => Run(() =>
-        {
-            var device = RequireDevice();
-            if (!ReferenceEquals(settingsDevice, device))
-                throw new InvalidOperationException("ابتدا تنظیمات همین ترازو را دریافت کنید.");
-            parameterGrid.EndEdit();
-            var changes = new List<Parameter>();
-            bool network = false;
-            foreach (DataGridViewRow row in parameterGrid.Rows)
-            {
-                var setting = row.Tag as ParameterRow;
-                if (setting == null) continue;
-                string value = Convert.ToString(row.Cells[3].Value, CultureInfo.InvariantCulture) ?? "";
-                if (value == setting.Original) continue;
-                if (value.IndexOfAny(new[] { '\t', '\r', '\n' }) >= 0)
-                    throw new ArgumentException("مقدار نامعتبر: " + setting.Title);
-                if (setting.Choices.Count > 0 && !setting.Choices.ContainsKey(value))
-                    throw new ArgumentException("گزینه معتبر انتخاب کنید: " + setting.Title);
-                if (setting.TPlus) value = TPlusParameterCatalog.Normalize(setting.Number, value);
-                changes.Add(new Parameter((ParameterType)setting.Number, value));
-                network |= setting.Network;
-            }
-            if (changes.Count == 0) { WriteLog("هیچ تنظیمی تغییر نکرده است."); return; }
-            Action send = () =>
-            {
-                device.SendParametersToDevice(changes);
-                WriteLog("درخواست ارسال " + changes.Count + " تنظیم؛ منتظر تأیید ترازو.");
+            if (server != null || stopping) return;
+            var candidate = new SadrScaleManager {
+                Port = (int)port.Value, NetworkProfile = connectionMode.SelectedIndex == 0 ? ScaleNetworkProfile.Standard : ScaleNetworkProfile.HighDensity,
+                AutomaticSalesAck = salesMode.SelectedIndex == 0, ErrorLogEnabled = true, ErrorLogCompactMode = true
             };
-            if (network) Confirm("تغییر تنظیمات شبکه ممکن است ارتباط ترازو را قطع کند. ادامه می‌دهید؟", send);
-            else send();
+            int epoch = Interlocked.Increment(ref generation);
+            candidate.ConnectionStateChanged += state =>
+            {
+                lock (inbox)
+                {
+                    if (epoch != generation || closing) return;
+                    if (stateInbox.Count >= 4096) { stateInbox.Dequeue(); stateDisplayDrops++; }
+                    stateInbox.Enqueue(state);
+                }
+            };
+            candidate.InvoiceReceived += (state, invoice) =>
+            {
+                lock (inbox)
+                {
+                    if (epoch != generation || closing) return;
+                    if (saleInbox.Count >= MaximumPendingSales) { displayDrops++; return; }
+                    saleInbox.Enqueue(new SaleRow(state?.DeviceId ?? state?.Address?.ToString() ?? "?", invoice));
+                }
+            };
+            try
+            {
+                candidate.Open(); server = candidate;
+                lastSdkDrops = lastFailures = lastDisplayDrops = lastStateDisplayDrops = 0;
+                WriteLog("SDK Open | " + candidate.Version + " | Port=" + candidate.Port + " | " + candidate.NetworkProfile + " | " + candidate.LogFolder);
+                UpdateConnectionState();
+            }
+            catch { candidate.Dispose(); throw; }
+        }
+
+        private SadrScaleManager DetachServer()
+        {
+            Interlocked.Increment(ref generation);
+            var current = server; server = null;
+            foreach (var source in connecting.Values.ToArray()) source.Cancel();
+            connecting.Clear();
+            lock (inbox) { saleInbox.Clear(); stateInbox.Clear(); displayDrops = stateDisplayDrops = 0; }
+            settingsAddress = null; settingsSession = null; ClearUserSnapshot(); parameterGrid.Rows.Clear();
+            refreshingDevices = true;
+            try { devices.Rows.Clear(); } finally { refreshingDevices = false; }
+            return current;
+        }
+        private void StopServer() { var current = DetachServer(); if (current != null) current.Dispose(); }
+        private void startButton_Click(object sender, EventArgs e) => Run(StartServer);
+        private async void stopButton_Click(object sender, EventArgs e)
+        {
+            if (stopping) return;
+            stopping = true;
+            try
+            {
+                var current = DetachServer(); UpdateConnectionState();
+                if (current != null) await Task.Run(() => { current.Close(); current.Dispose(); });
+                WriteLog("SDK Close / Dispose");
+            }
+            catch (Exception ex) { WriteLog("خطا: " + ex.Message); }
+            finally { stopping = false; UpdateConnectionState(); }
+        }
+        private async void connectButton_Click(object sender, EventArgs e) => await RunAsync(() => RequestConnection(false));
+        private IPAddress EnteredAddress()
+        {
+            IPAddress address;
+            if (!IPAddress.TryParse(ip.Text.Trim(), out address) || address.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork)
+                throw new ArgumentException("IPv4 معتبر وارد کنید.");
+            return address;
+        }
+        private async Task RequestConnection(bool retry)
+        {
+            var current = server ?? throw new InvalidOperationException("ابتدا SDK را باز کنید.");
+            var address = EnteredAddress();
+            var row = EnsureRow(address);
+            CancellationTokenSource source;
+            bool owner = !connecting.TryGetValue(address, out source);
+            if (owner) { source = new CancellationTokenSource(); connecting[address] = source; }
+            try
+            {
+                var task = retry ? current.ReconnectAsync(address, source.Token) : current.ConnectAsync(address, source.Token);
+                WriteLog((retry ? "ReconnectAsync" : "ConnectAsync") + " | " + address + " | Immediate=" + task.IsCompleted);
+                var result = await task;
+                if (!ReferenceEquals(server, current) || closing) return;
+                ApplyStatus(result);
+                WriteLog("Connection result: " + result.State + " | " + result.Reason + " | " + address);
+            }
+            finally
+            {
+                if (owner)
+                {
+                    CancellationTokenSource found;
+                    if (connecting.TryGetValue(address, out found) && ReferenceEquals(found, source)) connecting.Remove(address);
+                    source.Dispose();
+                }
+            }
+        }
+        private void CancelInitial()
+        {
+            CancellationTokenSource source;
+            if (connecting.TryGetValue(EnteredAddress(), out source)) source.Cancel();
+            else WriteLog("No initial connection pending for this IP.");
+        }
+        private void disconnectButton_Click(object sender, EventArgs e) => Run(() =>
+        {
+            if (server == null || SelectedDeviceRow == null) return;
+            var state = server.Disconnect(SelectedDeviceRow.Address); ApplyStatus(state);
+            WriteLog("Disconnect: " + state.State + " | " + state.Reason);
         });
+
+        private DeviceRow EnsureRow(IPAddress address)
+        {
+            foreach (DataGridViewRow row in devices.Rows)
+                if (row.Tag is DeviceRow info && Equals(info.Address, address)) return info;
+            var item = new DeviceRow { Address = address, Status = server.GetConnectionState(address) };
+            refreshingDevices = true;
+            try { int n = devices.Rows.Add(); devices.Rows[n].Tag = item; RenderRow(devices.Rows[n], item); if (devices.Rows.Count == 1) devices.CurrentCell = devices.Rows[n].Cells[0]; }
+            finally { refreshingDevices = false; }
+            return item;
+        }
+        private void ApplyStatus(ScaleConnectionStatus status)
+        {
+            if (server == null || status?.Address == null) return;
+            var item = EnsureRow(status.Address);
+            if (item.Status != null && status.Sequence != 0 && status.Sequence < item.Status.Sequence) return;
+            if (item.Status?.SessionId != status.SessionId) { item.ScaleNumber = item.DisplayName = item.Serial = "—"; }
+            item.Status = status;
+        }
+        private void RenderRow(DataGridViewRow grid, DeviceRow row)
+        {
+            var s = row.Status;
+            object[] values = { s?.State.ToString(), row.ScaleNumber, row.Address.ToString(), s?.Model,
+                s?.FirmwareVersion, "—", row.DisplayName, s?.DeviceId, s?.TimestampUtc.ToLocalTime().ToString("HH:mm:ss") };
+            for (int i = 0; i < values.Length; i++) if (!Equals(grid.Cells[i].Value, values[i])) grid.Cells[i].Value = values[i];
+            grid.Cells[0].Style.ForeColor = s?.IsConnected == true ? Color.SeaGreen : Color.DarkOrange;
+        }
+
+        private void refresh_Tick(object sender, EventArgs e) => Run(RefreshDevices);
+        private void RefreshDevices()
+        {
+            var current = server; if (current == null) return;
+            var states = new List<ScaleConnectionStatus>(); var sales = new List<SaleRow>();
+            long uiDrops, uiStateDrops;
+            lock (inbox)
+            {
+                while (states.Count < 128 && stateInbox.Count > 0) states.Add(stateInbox.Dequeue());
+                while (sales.Count < 100 && saleInbox.Count > 0) sales.Add(saleInbox.Dequeue());
+                uiDrops = displayDrops; uiStateDrops = stateDisplayDrops;
+            }
+            foreach (var status in states) { ApplyStatus(status); WriteLog(status.Address + " | " + status.State + " | " + status.Reason); }
+            foreach (DataGridViewRow grid in devices.Rows)
+            {
+                var row = grid.Tag as DeviceRow; if (row == null) continue;
+                var latest = current.GetConnectionState(row.Address);
+                // Terminal outcomes are retained in the grid when the registry no longer contains the IP.
+                if (latest.Sequence != 0 || row.Status == null || row.Status.IsConnected ||
+                    row.Status.State == ScaleConnectionState.Reconnecting || row.Status.State == ScaleConnectionState.ConnectionUnstable)
+                    ApplyStatus(latest);
+                RenderRow(grid, row);
+            }
+            if (sales.Count > 0)
+            {
+                pendingSales.SuspendLayout();
+                try
+                {
+                    foreach (var row in sales)
+                    {
+                        if (pendingSales.Rows.Count >= MaximumDisplayedSales) pendingSales.Rows.RemoveAt(pendingSales.Rows.Count - 1);
+                        pendingSales.Rows.Insert(0, row.DeviceId, row.Invoice.Factor_Barcode,
+                            row.Invoice.InvoiceType == InvoiceType.CancelInvoice ? "مرجوعی" : "فروش",
+                            row.Invoice.Date.ToString("HH:mm:ss"), row.Invoice.Records.Count, row.Invoice.TotalPrice);
+                        pendingSales.Rows[0].Tag = row;
+                    }
+                }
+                finally { pendingSales.ResumeLayout(); }
+                salesCount.Text = "فاکتورهای نمایشی: " + pendingSales.Rows.Count;
+                ShowSelectedSale();
+            }
+            long drops = current.DroppedInvoiceNotifications;
+            long failures = current.EventHandlerFailures;
+            if (drops != lastSdkDrops || failures != lastFailures || uiDrops != lastDisplayDrops || uiStateDrops != lastStateDisplayDrops)
+            {
+                WriteLog("WARNING | SDK invoice drops=" + drops + " | SDK state drops=" + current.DroppedConnectionNotifications +
+                    " | callback errors=" + failures + " | UI invoice/state drops=" + uiDrops + "/" + uiStateDrops);
+                lastSdkDrops = drops; lastFailures = failures; lastDisplayDrops = uiDrops; lastStateDisplayDrops = uiStateDrops;
+            }
+            InvalidateSnapshots(); UpdateConnectionState();
+        }
+
+        private DeviceRow RequireDevice(bool tplus = false)
+        {
+            var row = SelectedDeviceRow;
+            if (server == null || row == null) throw new InvalidOperationException("ترازوی مقصد را انتخاب کنید.");
+            var state = server.GetConnectionState(row.Address);
+            if (!state.IsConnected) throw new InvalidOperationException("ترازو آماده نیست: " + state.State);
+            if (tplus && !string.Equals(state.Model, "T-PLUS", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("فقط T-PLUS");
+            return row;
+        }
+        private void LogResult(ScaleOperationResult result)
+        {
+            WriteLog(result.Operation + " | " + result.Status + " | " + result.Reason +
+                " | " + result.Duration.TotalMilliseconds.ToString("0") + " ms | ID=" + result.OperationId +
+                (result.Status == ScaleOperationStatus.Busy ? " | Active=" + result.ActiveOperation + "/" + result.ActiveOperationId : ""));
+        }
+        private async Task<ScaleOperationResult> Execute(Func<SadrScaleManager, IPAddress, Task<ScaleOperationResult>> operation, bool tplus = false)
+        {
+            var row = RequireDevice(tplus); var current = server;
+            var result = await operation(current, row.Address);
+            if (closing || !ReferenceEquals(current, server)) return null;
+            LogResult(result); return result;
+        }
+        private bool Confirm(string messageText) => MessageBox.Show(this, messageText, "تأیید عملیات",
+            MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
+        private async Task TestDuplicate()
+        {
+            var row = RequireDevice(); var current = server;
+            var first = current.ReadProductsAsync(row.Address);
+            var second = current.ReadProductsAsync(row.Address);
+            WriteLog("Duplicate probe | Immediate=" + second.IsCompleted);
+            var duplicate = await second; if (ReferenceEquals(current, server)) LogResult(duplicate);
+            var original = await first; if (ReferenceEquals(current, server)) LogResult(original);
+        }
+
+        private async void sendProductsButton_Click(object sender, EventArgs e) => await RunAsync(async () => { var data = ParseProducts(); await Execute((m,a) => m.SendProductsAsync(a,data)); });
+        private async void replaceProductsButton_Click(object sender, EventArgs e) => await RunAsync(async () =>
+        { if (Confirm("تمام کالاهای قبلی ممکن است حذف شوند.")) { var data = ParseProducts(); await Execute((m,a) => m.SendProductsAsync(a,data,true)); } });
+        private async void readProductsButton_Click(object sender, EventArgs e) => await RunAsync(async () =>
+        {
+            var r = await Execute((m,a) => m.ReadProductsAsync(a));
+            if (r?.IsSuccessful == true && r.Data is List<PLU> list)
+                ShowReadback(r.Connection, "PLU — ID;Barcode;ItemCode;Name;Price;Discount;Tax;ShelfDate;Type;Stock;PurchasePrice;PointOfOrder",
+                    list.Select(x => string.Join(";", new object[] { x.ID,x.Barcode,x.ItemCode,x.Name,x.Price,x.DiscountPercent,x.TaxPercent,x.ShelfDate,x.Plu_Type,x.Stock,x.ThePurchasePrice,x.PointOfOrder })).ToArray());
+        });
+        private async void sendProductsAndKeysButton_Click(object sender, EventArgs e) => await RunAsync(async () =>
+        { if (Confirm("کالاها و هر ۱۴۰ کلید سریع ارسال می‌شوند.")) { var data = ParseProducts(); var mappings = ParseKeys(); HotkeyMapping.ValidateFull(mappings); await Execute((m,a) => m.SendProductsAndHotkeysAsync(a,data,mappings),true); } });
+        private async void sendKeysButton_Click(object sender, EventArgs e) => await RunAsync(async () =>
+        { if (Confirm("کلیدهای دارای PLU صفر پاک می‌شوند.")) { var mappings = ParseKeys(); HotkeyMapping.ValidateFull(mappings); await Execute((m,a) => m.SendHotkeysAsync(a,mappings),true); } });
+        private async void readKeysButton_Click(object sender, EventArgs e) => await RunAsync(async () =>
+        {
+            var r = await Execute((m,a) => m.ReadHotkeysAsync(a),true);
+            if (r?.IsSuccessful == true && r.Data is List<HotkeyMapping> mappings)
+                ShowReadback(r.Connection, "Hotkeys — KeyNumber;PluNumber", mappings.Select(x => x.KeyNumber + ";" + x.PluNumber).ToArray());
+        });
+        private void ShowReadback(ScaleConnectionStatus status, string title, string[] data)
+        {
+            readbackTitle.Text = title + " | " + status?.Address + " | تعداد: " + data.Length;
+            readback.Text = string.Join(Environment.NewLine,data); tabs.SelectedTab = readbackPage;
+        }
 
         private sealed class ParameterRow
         {
             public int Number;
             public string Key, Title, Original;
-            public bool Received, TPlus, Network;
-            public Dictionary<string, string> Choices;
+            public bool Received, Network;
+            public Dictionary<string,string> Choices;
         }
-
+        // Presentation metadata only; all wire encoding and validation stay in the SDK.
+        private static readonly string[] TPlusDisplayMetadata = {
+            "1|T|StoreName|تیتر بالای فاکتور ۱|text|",
+            "2|T|StoreAddress|تیتر بالای فاکتور ۲|text|",
+            "3|T|DeviceName|نام ترازو|text|",
+            "4|T|BoothName|نام غرفه|text|",
+            "5|T|End_Message1|تیتر پایین فاکتور ۱|text|",
+            "6|T|End_Message2|تیتر پایین فاکتور ۲|text|",
+            "7|T|End_Message3|تیتر پایین فاکتور ۳|text|",
+            "8|T|Beginning_Message|تیتر بالای فاکتور ۳|text|",
+            "9|T|StoreTel|تلفن|text|",
+            "10|T|BoothNo|شماره غرفه|number|",
+            "11|T|ScaleNo|شماره ترازو|number|",
+            "12|D|ScreenSaver|تنظیم محافظ نمایشگر|bool|",
+            "13|F|RoundingActivation|فعال‌سازی رند کردن|bool|",
+            "14|F|RoundingAmount|مقدار رند کردن|choice|0=۵۰;1=۱۰۰",
+            "15|F|RoundingType|حالت رند کردن|choice|0=مبلغ کمتر;1=مبلغ نزدیک‌تر",
+            "17|F|TaxActivation|فعال‌سازی مالیات|bool|",
+            "18|F|TaxPercent|درصد مالیات فروش دستی|number|",
+            "19|F|DiscountActivation|فعال‌سازی تخفیف|bool|",
+            "20|F|DiscountPercent|درصد تخفیف فاکتور|number|",
+            "22|F|Total_Barcode|چاپ بارکد تجمیعی|bool|",
+            "23|N|IP|آی‌پی ترازو|text|",
+            "24|N|ServerIP|آی‌پی سرور|text|",
+            "25|N|Gateway|آی‌پی گیت‌وی|text|",
+            "26|N|Subnet|ساب‌نت شبکه|text|",
+            "27|N|ServerPort|پورت سرور|number|",
+            "28|D|SerialDeviceType|حالت اتصال سریال|choice|1=کارتخوان;2=ارسال وزن;3=چاپگر لیبل",
+            "29|F|TaxType|نوع مالیات|choice|0=کالا;1=کلی",
+            "30|F|ProfitAct|فعال‌سازی محاسبه سود و موجودی|bool|",
+            "31|S|SaleReturn|فعال‌سازی مرجوعی|bool|",
+            "32|F|TBrCodeType|فرمت بارکد تجمیعی|choice|1=صدر;2=هلو",
+            "33|N|Network_Type|مد اتصال به شبکه|choice|0=کلاینت;1=سرور",
+            "35|F|DiscountType|حالت تخفیف|choice|0=کالا;1=کلی",
+            "36|S|StableSale|فروش با وزن پایدار|bool|",
+            "37|S|ZeroReturnSale|فروش با برگشت به صفر|bool|",
+            "38|S|DirectSale|فروش دستی|bool|",
+            "39|S|CtrlCancel|اصلاح فاکتور|bool|",
+            "40|S|PriceChange|حالت تغییر قیمت|choice|0=غیرفعال;1=موقت;2=دائم",
+            "41|F|PrNumberFormat|فرمت چاپ اعداد|choice|1=فارسی;2=انگلیسی",
+            "42|N|Local_Port|پورت شبکه|number|",
+            "43|F|RecitNoResetType|حالت صفرشدن شماره فاکتور|choice|0=دستی;1=خودکار",
+            "44|S|CustomerTareActivation|فعال‌سازی پارسنگ مشتری|bool|",
+            "45|F|FactorTaxPercent|درصد مالیات فاکتور|number|",
+            "46|F|PrNationalCode|چاپ کد ملی|bool|",
+            "47|D|BuzzerActivation|فعال‌سازی بازر|bool|",
+            "48|F|Currency|واحد پول|choice|0=غیرفعال;1=ریال;2=تومان",
+            "49|D|SerialBaudrate|سرعت ارسال سریال|choice|1=۲۴۰۰;2=۹۶۰۰;3=۱۹۲۰۰;4=۳۸۴۰۰",
+            "72|F|PrintBoothName|چاپ نام غرفه|bool|",
+            "73|F|PrintUsername|چاپ نام کاربر|bool|",
+            "74|F|FlagWeightSale|فلگ بارکد وزنی|number|",
+            "75|F|FlagQuantitativeSale|فلگ بارکد تعدادی|number|",
+            "76|F|FlagManualSale|فلگ بارکد فروش دستی|number|",
+            "77|S|ManualTareActivation|فعال‌سازی پارسنگ دستی|bool|",
+            "80|F|Line_Setting|حالت چاپ سطر فاکتور|choice|1=یک خط;2=دو خط",
+            "81|F|Line_Barcode|چاپ بارکد سطری|bool|",
+            "83|S|TareAfterSal|پارسنگ بعد از چاپ|bool|",
+            "85|F|PrTelNumber|چاپ تلفن|bool|",
+            "86|F|Qrcode|چاپ بارکد دوبعدی|bool|",
+            "87|F|Total_WQ|چاپ جمع تعداد و وزن|bool|",
+            "88|F|Feed_Setting|خروج کاغذ پایان فاکتور|choice|0=بدون خروج;1=یک خط;2=دو خط;3=سه خط",
+            "89|F|Print_Type|نوع پرینتر|choice|0=رسید;1=لیبل;2=رسید و لیبل",
+            "90|F|Label_Size|سایز لیبل پرینتر جانبی|choice|1=۴۰×۵۰;2=۴۰×۶۰",
+            "91|F|Label_Format|حالت محتوای لیبل|choice|1=نام و قیمت کالا;2=تاریخ تولید و انقضا و قیمت",
+            "92|S|BoxTareActivation|فعال‌سازی پارسنگ جعبه|bool|",
+            "93|S|AddCustomizedState|فروش با کلید مشتری|bool|",
+            "94|S|SendToPOSWithPrint|ارسال مبلغ کارتخوان با چاپ|bool|",
+            "95|S|TareAfterAdd|پارسنگ بعد از جمع|bool|",
+            "96|D|HOTKActivation|فعال‌سازی کلید فوری|bool|",
+            "97|T|NationalCode|کد ملی|text|",
+        };
         private static List<ParameterRow> DescribeParameters(bool tplus, IEnumerable<Parameter> parameters)
         {
-            var values = parameters.Where(x => x != null).GroupBy(x => (int)x.Key)
-                .ToDictionary(g => g.Key, g => g.Last().Value ?? "");
+            var values = parameters.Where(x => x != null).GroupBy(x => (int)x.Key).ToDictionary(g => g.Key,g => g.Last().Value ?? "");
             var result = new List<ParameterRow>();
             if (tplus)
             {
-                foreach (var d in TPlusParameterCatalog.All)
+                foreach (var line in TPlusDisplayMetadata)
                 {
-                    if (d.Group == "فقط تابع" || d.Group == "عدم نمایش") continue;
-                    string value;
-                    bool received = values.TryGetValue(d.Number, out value);
-                    result.Add(new ParameterRow { Number = d.Number, Key = d.Key, Title = d.Title,
-                        Original = value ?? "", Received = received,
-                        TPlus = true, Network = d.IsNetwork, Choices = d.Choices });
+                    var f = line.Split('|'); int n = int.Parse(f[0], CultureInfo.InvariantCulture);
+                    string value; bool received = values.TryGetValue(n,out value);
+                    var choices = new Dictionary<string,string>();
+                    if (f[4] == "bool") { choices["0"]="غیرفعال"; choices["1"]="فعال"; }
+                    else if (f[4] == "choice") foreach (var option in f[5].Split(';')) { var pair = option.Split('='); if (pair.Length == 2) choices[pair[0]]=pair[1]; }
+                    result.Add(new ParameterRow { Number=n,Key=f[2],Title=f[3],Original=value??"",Received=received,Network=f[1]=="N",Choices=choices });
                 }
             }
             else
             {
                 foreach (ParameterType key in Enum.GetValues(typeof(ParameterType)))
                 {
-                    int n = (int)key;
-                    // User/password, clock, legacy reset and unsupported special functions
-                    // are not general settings. Displayed values can be edited by the developer.
-                    if (n == 21 || n == 34 || n == 43 || (n >= 50 && n <= 71)) continue;
-                    string value;
-                    bool received = values.TryGetValue(n, out value);
-                    result.Add(new ParameterRow { Number = n, Key = key.ToString(),
-                        Title = LegacyParameterTitle(n, key.ToString()), Original = value ?? "",
-                        Received = received,
-                        Network = n == 10 || n == 11 || (n >= 23 && n <= 27),
-                        Choices = LegacyPlusParameterCatalog.GetChoices(n) });
+                    int n=(int)key;
+                    if (n==21 || n==34 || n==43 || (n>=44 && n<=46) || (n>=50 && n<=71)) continue;
+                    string value; bool received=values.TryGetValue(n,out value);
+                    result.Add(new ParameterRow { Number=n,Key=key.ToString(),Title=LegacyParameterTitle(n,key.ToString()),Original=value??"",Received=received,Network=n==10||n==11||(n>=23&&n<=27),Choices=new Dictionary<string,string>() });
                 }
             }
-            return result.OrderBy(x => x.Number).ToList();
+            return result.OrderBy(x=>x.Number).ToList();
         }
-
         private static string LegacyParameterTitle(int number, string fallback)
         {
             switch (number)
@@ -342,322 +608,98 @@ namespace SadrRetailScaleSDK.Direct
             }
         }
 
-        private void ShowParameters(SibeSadr_Device device, List<ParameterRow> rows, string scaleNumber, string displayName, string serial)
-        {
-            if (closing || IsDisposed || !IsHandleCreated) return;
-            try
-            {
-                BeginInvoke(new Action(() =>
-                {
-                    if (closing || IsDisposed) return;
-                    foreach (DataGridViewRow deviceGridRow in devices.Rows)
-                    {
-                        var info = deviceGridRow.Tag as DeviceRow;
-                        if (info == null || !ReferenceEquals(info.Device, device)) continue;
-                        info.ScaleNumber = scaleNumber;
-                        info.DisplayName = displayName;
-                        info.Serial = serial;
-                        UpdateDeviceGridRow(deviceGridRow, info);
-                    }
-                    if (!ReferenceEquals(settingsReadPending, device)) { UpdateConnectionState(); return; }
-                    settingsReadPending = null;
-                    var selected = SelectedDeviceRow;
-                    if (selected == null || !ReferenceEquals(selected.Device, device)) { UpdateConnectionState(); return; }
-                    parameterGrid.Rows.Clear();
-                    settingsDevice = device;
-                    foreach (var setting in rows)
-                    {
-                        int index = parameterGrid.Rows.Add(setting.Number, setting.Title, setting.Key,
-                            setting.Original, setting.Received ? "" : "دریافت نشده");
-                        var row = parameterGrid.Rows[index];
-                        row.Tag = setting;
-                        if (setting.Choices.Count > 0)
-                        {
-                            // Cells are row data, not UI controls. Use the model-specific
-                            // code/label mapping rather than guessing from the legacy enum.
-                            var choices = setting.Choices.Select(x => new KeyValuePair<string,string>(
-                                x.Key, x.Key + " - " + x.Value)).ToList();
-                            if (!setting.Choices.ContainsKey(setting.Original))
-                                choices.Add(new KeyValuePair<string,string>(setting.Original, setting.Original + " (مقدار فعلی)"));
-                            var cell = new DataGridViewComboBoxCell { DataSource = choices,
-                                ValueMember = "Key", DisplayMember = "Value", FlatStyle = FlatStyle.Flat };
-                            row.Cells[3] = cell;
-                            cell.Value = setting.Original;
-                        }
-                        row.Cells[3].ReadOnly = false;
-                    }
-                    parameterHint.Text = Describe(device) + " | " + rows.Count + " پارامتر | همه مقادیر قابل ویرایش‌اند؛ فقط تغییرات ارسال می‌شوند.";
-                    if (showSettingsAfterRead) tabs.SelectedTab = parameterPage;
-                    UpdateConnectionState();
-                }));
-            }
-            catch (InvalidOperationException) { }
-        }
-        private void timeButton_Click(object sender, EventArgs e) => Run(() => RequireDevice().SetDeviceDateTime(DateTime.Now));
-        private void messageButton_Click(object sender, EventArgs e) => Run(() => RequireDevice().ShowManualDeviceMessage(message.Text, messageTitle.Text, (int)messageDuration.Value, closeByKey.Checked, beep.Checked));
-        private void lockButton_Click(object sender, EventArgs e) => Run(() =>
-        {
-            RequireDevice().SetScaleLock(true);
-            WriteLog("درخواست قفل ترازو ارسال شد؛ منتظر تأیید تنظیمات.");
-        });
 
-        private void unlockButton_Click(object sender, EventArgs e) => Run(() =>
+        private async void readParametersButton_Click(object sender, EventArgs e) => await RunAsync(() => ReadParameters(true));
+        private async void readDeviceInfoButton_Click(object sender, EventArgs e) => await RunAsync(() => ReadParameters(false));
+        private async Task ReadParameters(bool navigate)
         {
-            RequireDevice().SetScaleLock(false);
-            WriteLog("درخواست باز کردن قفل ارسال شد؛ منتظر تأیید تنظیمات.");
-        });
-
-        private void ClearUserSnapshot(bool cancelRead = true)
-        {
-            userSnapshot = null;
-            userSnapshotDevice = null;
-            if (cancelRead) userReadDevice = null;
-            userEnabled.Checked = permPlu.Checked = permUsers.Checked = permSettings.Checked =
-                permPrinter.Checked = permReports.Checked = permMemory.Checked = permNetwork.Checked = false;
-        }
-
-        private void readUserButton_Click(object sender, EventArgs e) => Run(() =>
-        {
-            var device = RequireDevice();
-            ClearUserSnapshot();
-            userReadDevice = device;
-            userReadType = (UserType)user.SelectedItem;
-            UpdateConnectionState();
-            try { device.RequestUserFromDevice(userReadType); }
-            catch { userReadDevice = null; UpdateConnectionState(); throw; }
-        });
-
-        private void ShowUserReadback(SibeSadr_Device device, DeviceUser value)
-        {
-            if (closing || IsDisposed || !IsHandleCreated) return;
-            try { BeginInvoke(new Action(() =>
-            {
-                if (closing || IsDisposed || !ReferenceEquals(userReadDevice, device) ||
-                    SelectedDeviceRow == null || !SelectedDeviceRow.Online ||
-                    !ReferenceEquals(SelectedDeviceRow.Device, device) ||
-                    value == null || value.UserID != userReadType ||
-                    !(user.SelectedItem is UserType) || (UserType)user.SelectedItem != userReadType) return;
-                userReadDevice = null;
-                userSnapshotDevice = device;
-                userSnapshot = value;
-                username.Text = value.Username ?? "";
-                userEnabled.Checked = value.Enabled;
-                permPlu.Checked = value.AccessToPluProperties;
-                permUsers.Checked = value.AccessToUserProperties;
-                permSettings.Checked = value.AccessToDeviceSettings;
-                permPrinter.Checked = value.AccessToPrinterSettings;
-                permReports.Checked = value.AccessToReports;
-                permMemory.Checked = value.AccessToFalshMemoryFunctions;
-                permNetwork.Checked = value.AccessToNetworkSettings;
-                WriteLog("User received: " + Describe(device) + " | " + value.UserID);
-                UpdateConnectionState();
-            })); } catch (InvalidOperationException) { }
-        }
-
-        private void writeUserButton_Click(object sender, EventArgs e) => Run(() => Confirm("مشخصات و سطح دسترسی کاربر انتخاب‌شده تغییر می‌کند؛ رمز دریافت‌شده حفظ خواهد شد.", () =>
-        {
-            var device = RequireDevice();
-            if (userSnapshot == null || !ReferenceEquals(userSnapshotDevice, device) ||
-                userSnapshot.UserID != (UserType)user.SelectedItem)
-                throw new InvalidOperationException("ابتدا مشخصات همین کاربر را دریافت کنید.");
-            var value = new DeviceUser
-            {
-                UserID = userSnapshot.UserID,
-                Username = username.Text,
-                Password = userSnapshot.Password,
-                Enabled = userEnabled.Checked,
-                AccessToPluProperties = permPlu.Visible && permPlu.Checked,
-                AccessToUserProperties = permUsers.Checked,
-                AccessToDeviceSettings = permSettings.Checked,
-                AccessToPrinterSettings = permPrinter.Checked,
-                AccessToReports = permReports.Checked,
-                AccessToFalshMemoryFunctions = permMemory.Checked,
-                AccessToNetworkSettings = permNetwork.Checked
-            };
-            if (value.Password == null || value.Password.IndexOfAny(new[] { '\t', '\r', '\n' }) >= 0)
-                throw new InvalidOperationException("رمز دریافتی معتبر نیست؛ ارسال کامل انجام نشد.");
-            device.SendUserToDevice(value);
-            ClearUserSnapshot();
-            UpdateConnectionState();
-        }));
-
-        private void usernameButton_Click(object sender, EventArgs e) => Run(() =>
-        {
-            RequireDevice().SetDeviceUserName((UserType)user.SelectedItem, username.Text);
-            ClearUserSnapshot();
-            UpdateConnectionState();
-        });
-        private void passwordButton_Click(object sender, EventArgs e) => Run(() => Confirm("رمز کاربر ترازو تغییر خواهد کرد.", () =>
-        {
-            try { RequireDevice().ChangeDeviceUserPassword(oldPassword.Text, newPassword.Text, (UserType)user.SelectedItem); }
-            finally { oldPassword.Clear(); newPassword.Clear(); ClearUserSnapshot(); UpdateConnectionState(); }
-        }));
-        private void refresh_Tick(object sender, EventArgs e) => Run(RefreshDevices);
-
-        private void clearLogButton_Click(object sender, EventArgs e) => log.Clear();
-        private void exportLogButton_Click(object sender, EventArgs e) => Run(() =>
-        {
-            if (saveLogDialog.ShowDialog(this) == DialogResult.OK)
-                System.IO.File.WriteAllText(saveLogDialog.FileName, log.Text, new System.Text.UTF8Encoding(true));
-        });
-
-        private void Confirm(string text, Action action)
-        {
-            if (MessageBox.Show(this, text, "تأیید عملیات", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes)
-                action();
-        }
-
-        private void StartServer()
-        {
-            if (server != null) return;
-            var candidate = new SibeSadr_Server
-            {
-                Port = (int)port.Value,
-                ErrorLogEnabled = true,
-                ErrorLogCompactMode = true,
-                ConnectionMode = connectionMode.SelectedIndex == 1 ? PlusConnectionMode.Manual : PlusConnectionMode.Automatic
-            };
-            candidate.TransportAccepted += d => WriteLog("TCP accepted: " + d.ClientIP +
-                (candidate.ConnectionMode == PlusConnectionMode.Manual ? " | منتظر درخواست اتصال دستی" : " | اتصال خودکار"));
-            candidate.DeviceConnected += d => WriteLog("Connected/authenticated: " + Describe(d) +
-                " | " + DisplayTime(d.AuthenticatedAt));
-            candidate.DeviceDisconnected += d =>
-            {
-                WriteLog("Disconnected: " + Describe(d));
-                ClearPendingParameterRead(d);
-            };
-            candidate.CommandError += (d, e) =>
-            {
-                WriteLog("خطای عملیات [" + Describe(d) + "]: " + (e == null ? "Unknown" : e.GetType().Name));
-                ClearPendingParameterRead(d);
-            };
-            candidate.PlusTransferCompleted += (d, r) => WriteLog("Transfer [" + Describe(d) + "] " + r.OperationName + " / " + r.OperationId + " success=" + r.IsSuccessful + " retries=" + r.RetryCount + " duration=" + r.Duration);
-            candidate.TransferProgress += (d, c, value) => WriteLog("پیشرفت عملیات [" + Describe(d) + "]: " + value);
-            candidate.PluSetReceived += (d, value) =>
-            {
-                var data = d.PLU_SET == null ? new string[0] : d.PLU_SET.Select(x => string.Join(";", new[] {
-                    x.ID.ToString(CultureInfo.InvariantCulture), x.Barcode, x.ItemCode, x.Name,
-                    x.Price.ToString(CultureInfo.InvariantCulture), x.DiscountPercent.ToString(CultureInfo.InvariantCulture),
-                    x.TaxPercent.ToString(CultureInfo.InvariantCulture), x.ShelfDate.ToString(CultureInfo.InvariantCulture),
-                    x.Plu_Type.ToString(), x.Stock.ToString(CultureInfo.InvariantCulture),
-                    x.ThePurchasePrice.ToString(CultureInfo.InvariantCulture), x.PointOfOrder.ToString(CultureInfo.InvariantCulture)
-                })).ToArray();
-                ShowReadback(d, "PLU — ID;Barcode;ItemCode;Name;Price;Discount;Tax;ShelfDate;Type;Stock;PurchasePrice;PointOfOrder", data);
-            };
-            candidate.PluSetWriteConfirmed += d => WriteLog("PLU write confirmed: " + Describe(d));
-            candidate.HotkeyMappingsReceived += (d, mappings) => ShowReadback(d, "Hotkeys — KeyNumber;PluNumber",
-                mappings.Select(x => x.KeyNumber + ";" + x.PluNumber).ToArray());
-            candidate.HotkeyMappingsWriteConfirmed += d => WriteLog("Hotkey write confirmed: " + Describe(d));
-            candidate.ParametersReceived += (d, value) =>
-            {
-                bool tplus = string.Equals(d.ProtocolProfile.Model, "T-PLUS", StringComparison.OrdinalIgnoreCase);
-                var values = (d.Parameteres ?? new List<Parameter>()).Where(x => x != null).ToList();
-                var rows = DescribeParameters(tplus, values);
-                ShowParameters(d, rows, ParameterValue(values, tplus ? 11 : 4),
-                    ParameterValue(values, tplus ? 3 : 22), tplus ? ParameterValue(values, 82) : "—");
-            };
-            candidate.ParametersWriteConfirmed += d => WriteLog("Parameters write confirmed: " + Describe(d));
-            candidate.ManualDeviceMessageConfirmed += d => WriteLog("Message confirmed: " + Describe(d));
-            candidate.ManualDeviceMessageRejected += d => WriteLog("Message rejected: " + Describe(d));
-            candidate.UserReceived += ShowUserReadback;
-            candidate.UserWriteConfirmed += d => WriteLog("User write confirmed: " + Describe(d));
-            candidate.UserNameWriteConfirmed += d => WriteLog("Username write confirmed: " + Describe(d));
-            candidate.UserPasswordChanged += (d, value) => WriteLog("Password change response: " + Describe(d));
-            candidate.SalesMode = salesMode.SelectedIndex == 1 ? SalesReceiveMode.NoAck : SalesReceiveMode.AutomaticAck;
-            candidate.CompleteInvoiceReceived += OnCompleteInvoiceReceived;
-            try {
-                candidate.Open();
-                server = candidate;
-                port.Enabled = false;
-                salesMode.Enabled = connectionMode.Enabled = false;
-                UpdateConnectionState();
-                WriteLog("سرور فعال شد | پورت " + port.Value + " | DLL " + server.Version);
-            }
-            catch { candidate.Dispose(); server = null; port.Enabled = salesMode.Enabled = connectionMode.Enabled = true; throw; }
-        }
-
-        private void ClearPendingParameterRead(SibeSadr_Device device)
-        {
-            if (closing || IsDisposed || !IsHandleCreated) return;
-            try { BeginInvoke(new Action(() =>
-            {
-                if (ReferenceEquals(userReadDevice, device) || ReferenceEquals(userSnapshotDevice, device))
-                {
-                    ClearUserSnapshot();
-                    UpdateConnectionState();
-                }
-                if (ReferenceEquals(settingsReadPending, device))
-                {
-                    settingsReadPending = null;
-                    UpdateConnectionState();
-                }
-            })); }
-            catch (InvalidOperationException) { }
-        }
-
-        private void StopServer()
-        {
-            var current = server;
-            server = null;
-            settingsReadPending = null;
-            settingsDevice = null;
-            ClearUserSnapshot();
+            var row = RequireDevice();
+            var session = server.GetConnectionState(row.Address).SessionId;
+            var r = await Execute((m,a) => m.ReadParametersAsync(a));
+            if (r?.IsSuccessful != true || !(r.Data is List<Parameter> list) || !IsCurrent(row.Address,session)) return;
+            bool tplus = string.Equals(row.Status.Model,"T-PLUS",StringComparison.OrdinalIgnoreCase);
+            row.ScaleNumber = ParameterValue(list,tplus?11:4); row.DisplayName=ParameterValue(list,tplus?3:22);
+            row.Serial=tplus?ParameterValue(list,82):"—";
+            settingsAddress=row.Address; settingsSession=session;
             parameterGrid.Rows.Clear();
-            try { if (current != null) current.Dispose(); }
-            finally {
-                refreshingDevices = true;
-                try { devices.Rows.Clear(); } finally { refreshingDevices = false; }
-                port.Enabled = true;
-                salesMode.Enabled = connectionMode.Enabled = true;
-                UpdateConnectionState();
-                if (!closing) WriteLog("سرور متوقف شد.");
+            foreach(var setting in DescribeParameters(tplus,list))
+            {
+                int i=parameterGrid.Rows.Add(setting.Number,setting.Title,setting.Key,setting.Original,setting.Received?"":"دریافت نشده");
+                var grid=parameterGrid.Rows[i]; grid.Tag=setting;
+                if(setting.Choices.Count>0)
+                {
+                    var choices=setting.Choices.Select(x=>new KeyValuePair<string,string>(x.Key,x.Key+" - "+x.Value)).ToList();
+                    if(!setting.Choices.ContainsKey(setting.Original)) choices.Add(new KeyValuePair<string,string>(setting.Original,setting.Original+" (مقدار فعلی)"));
+                    var cell=new DataGridViewComboBoxCell { DataSource=choices,ValueMember="Key",DisplayMember="Value",FlatStyle=FlatStyle.Flat };
+                    grid.Cells[3]=cell; cell.Value=setting.Original;
+                }
+                grid.Cells[3].ReadOnly=!setting.Received;
             }
+            parameterHint.Text=row.Address+" | فقط مقادیر دریافتی و تغییرکرده ارسال می‌شوند.";
+            if(navigate) tabs.SelectedTab=parameterPage;
+        }
+        private static string ParameterValue(IEnumerable<Parameter> values, int number)
+        {
+            var p = values.LastOrDefault(x => (int)x.Key == number);
+            return p == null || string.IsNullOrWhiteSpace(p.Value) ? "—" : p.Value;
         }
 
-        private void ShowReadback(SibeSadr_Device device, string title, string[] data)
-        {
-            string source = Describe(device);
-            if (closing || IsDisposed || !IsHandleCreated) return;
-            try
-            {
-                BeginInvoke(new Action(() =>
-                {
-                    if (closing || IsDisposed) return;
-                    readbackTitle.Text = title + " | " + source + " | تعداد: " + data.Length;
-                    readback.Text = string.Join(Environment.NewLine, data);
-                    WriteLog("اطلاعات دریافتی [" + source + "]: " + data.Length);
-                    tabs.SelectedTab = readbackPage;
-                }));
-            }
-            catch (InvalidOperationException) { }
-        }
 
-        private void OnCompleteInvoiceReceived(SibeSadr_Device device, Invoice invoice)
+        private async void sendParametersButton_Click(object sender, EventArgs e) => await RunAsync(async () =>
         {
-            // The DLL has already processed protocol ACK policy. This sample only
-            // displays the event; no database, queue or file is required.
-            if (closing || IsDisposed || !IsHandleCreated) return;
-            var row = new SaleRow(device.ID, invoice.Copy());
-            try
+            if(settingsAddress==null || !IsCurrent(settingsAddress,settingsSession)) throw new InvalidOperationException("ابتدا تنظیمات همین نشست را دریافت کنید.");
+            parameterGrid.EndEdit(); var changes=new List<Parameter>(); bool network=false;
+            foreach(DataGridViewRow row in parameterGrid.Rows)
             {
-                BeginInvoke(new Action(() =>
-                {
-                    if (closing || IsDisposed) return;
-                    bool select = pendingSales.Rows.Count == 0 || (pendingSales.CurrentRow != null && pendingSales.CurrentRow.Index == 0);
-                    if (pendingSales.Rows.Count >= MaximumDisplayedSales)
-                        pendingSales.Rows.RemoveAt(pendingSales.Rows.Count - 1);
-                    pendingSales.Rows.Insert(0, row.DeviceId, row.Invoice.Factor_Barcode,
-                        row.Invoice.InvoiceType == InvoiceType.CancelInvoice ? "مرجوعی" : "فروش",
-                        row.Invoice.Date.ToString("HH:mm:ss"), row.Invoice.Records.Count, row.Invoice.TotalPrice);
-                    pendingSales.Rows[0].Tag = row;
-                    if (select) pendingSales.CurrentCell = pendingSales.Rows[0].Cells[0];
-                    ShowSelectedSale();
-                    salesCount.Text = "فاکتورهای نمایشی: " + pendingSales.Rows.Count;
-                    WriteLog("CompleteInvoiceReceived: " + row);
-                }));
+                var setting=row.Tag as ParameterRow; if(setting==null||!setting.Received)continue;
+                string value=Convert.ToString(row.Cells[3].Value,CultureInfo.InvariantCulture)??"";
+                if(value==setting.Original)continue;
+                if(value.IndexOfAny(new[]{'\t','\r','\n'})>=0 || (setting.Choices.Count>0&&!setting.Choices.ContainsKey(value))) throw new ArgumentException("مقدار نامعتبر: "+setting.Title);
+                changes.Add(new Parameter((ParameterType)setting.Number,value)); network|=setting.Network;
             }
-            catch (InvalidOperationException) { }
+            if(changes.Count==0){WriteLog("هیچ تنظیمی تغییر نکرده است.");return;}
+            if(network&&!Confirm("تغییر تنظیمات شبکه ممکن است ارتباط ترازو را قطع کند."))return;
+            var r=await Execute((m,a)=>m.SendParametersAsync(a,changes));
+            if(r?.IsSuccessful==true){settingsAddress=null;settingsSession=null;parameterGrid.Rows.Clear();parameterHint.Text="برای تأیید، دوباره دریافت کنید.";}
+        });
+        private async void timeButton_Click(object sender, EventArgs e) => await RunAsync(async()=>{await Execute((m,a)=>m.SetDateTimeAsync(a,DateTime.Now));});
+        private async void messageButton_Click(object sender, EventArgs e) => await RunAsync(async()=>{await Execute((m,a)=>m.ShowMessageAsync(a,message.Text,messageTitle.Text,(int)messageDuration.Value,closeByKey.Checked,beep.Checked));});
+        private async void lockButton_Click(object sender, EventArgs e) => await RunAsync(async()=>{await Execute((m,a)=>m.LockAsync(a));});
+        private async void unlockButton_Click(object sender, EventArgs e) => await RunAsync(async()=>{await Execute((m,a)=>m.UnlockAsync(a));});
+
+        private void ClearUserSnapshot()
+        {
+            userSnapshot=null;userAddress=null;userSession=null;
+            userEnabled.Checked=permPlu.Checked=permUsers.Checked=permSettings.Checked=permPrinter.Checked=permReports.Checked=permMemory.Checked=permNetwork.Checked=false;
         }
+        private async void readUserButton_Click(object sender, EventArgs e) => await RunAsync(async()=>
+        {
+            var row=RequireDevice(); var session=server.GetConnectionState(row.Address).SessionId; var type=(UserType)user.SelectedItem;
+            ClearUserSnapshot();
+            var r=await Execute((m,a)=>m.ReadUserAsync(a,type));
+            if(r?.IsSuccessful!=true||!(r.Data is DeviceUser value)||!IsCurrent(row.Address,session)||!(user.SelectedItem is UserType)||type!=(UserType)user.SelectedItem||value.UserID!=type)return;
+            userSnapshot=value;userAddress=row.Address;userSession=session;
+            username.Text=value.Username??"";userEnabled.Checked=value.Enabled;permPlu.Checked=value.AccessToPluProperties;
+            permUsers.Checked=value.AccessToUserProperties;permSettings.Checked=value.AccessToDeviceSettings;permPrinter.Checked=value.AccessToPrinterSettings;
+            permReports.Checked=value.AccessToReports;permMemory.Checked=value.AccessToFalshMemoryFunctions;permNetwork.Checked=value.AccessToNetworkSettings;
+        });
+        private async void writeUserButton_Click(object sender, EventArgs e) => await RunAsync(async()=>
+        {
+            if(userSnapshot==null||!IsCurrent(userAddress,userSession)||userSnapshot.UserID!=(UserType)user.SelectedItem)throw new InvalidOperationException("ابتدا مشخصات کاربر را دریافت کنید.");
+            if(!Confirm("مشخصات و سطح دسترسی تغییر می‌کند؛ رمز قبلی حفظ می‌شود."))return;
+            var value=new DeviceUser { UserID=userSnapshot.UserID,Username=username.Text,Password=userSnapshot.Password,Enabled=userEnabled.Checked,
+                AccessToPluProperties=permPlu.Visible&&permPlu.Checked,AccessToUserProperties=permUsers.Checked,AccessToDeviceSettings=permSettings.Checked,
+                AccessToPrinterSettings=permPrinter.Checked,AccessToReports=permReports.Checked,AccessToFalshMemoryFunctions=permMemory.Checked,AccessToNetworkSettings=permNetwork.Checked };
+            if(value.Password==null||value.Password.IndexOfAny(new[]{'\t','\r','\n'})>=0)throw new InvalidOperationException("رمز دریافتی معتبر نیست.");
+            var r=await Execute((m,a)=>m.WriteUserAsync(a,value));if(r?.IsSuccessful==true)ClearUserSnapshot();
+        });
+        private async void usernameButton_Click(object sender, EventArgs e) => await RunAsync(async()=>{var r=await Execute((m,a)=>m.SetUsernameAsync(a,(UserType)user.SelectedItem,username.Text));if(r?.IsSuccessful==true)ClearUserSnapshot();});
+        private async void passwordButton_Click(object sender, EventArgs e) => await RunAsync(async()=>
+        {
+            if(!Confirm("رمز کاربر تغییر می‌کند."))return;
+            try {await Execute((m,a)=>m.ChangePasswordAsync(a,(UserType)user.SelectedItem,oldPassword.Text,newPassword.Text));}
+            finally {oldPassword.Clear();newPassword.Clear();ClearUserSnapshot();}
+        });
 
         private void clearSalesButton_Click(object sender, EventArgs e)
         {
@@ -691,120 +733,6 @@ namespace SadrRetailScaleSDK.Direct
             public override string ToString() => DeviceId + " | " + Invoice.Factor_Barcode + " | " + Invoice.InvoiceType + " | " + Invoice.TotalPrice;
         }
 
-        private void RequestConnection()
-        {
-            if (server == null) throw new InvalidOperationException("ابتدا سرور را باز کنید.");
-            if (server.ConnectionMode != PlusConnectionMode.Manual) return;
-            IPAddress address;
-            if (!IPAddress.TryParse(ip.Text.Trim(), out address)) throw new ArgumentException("IP نامعتبر است.");
-            // The scale must first establish its TCP transport to the listener.
-            var requested = server.Connect(address, (int)port.Value);
-            WriteLog(requested == null ? "No incoming transport for this IP yet." : "Connection requested; wait for authentication event.");
-        }
-
-        private DeviceRow SelectedDeviceRow =>
-            devices.CurrentRow == null ? null : devices.CurrentRow.Tag as DeviceRow;
-
-        private static string ParameterValue(IEnumerable<Parameter> values, int number)
-        {
-            var p = values.LastOrDefault(x => (int)x.Key == number);
-            return p == null || string.IsNullOrWhiteSpace(p.Value) ? "—" : p.Value;
-        }
-
-        private void RefreshDevices()
-        {
-            if (server == null) return;
-            var snapshot = server.Connected_Devices;
-            bool wasEmpty = devices.Rows.Count == 0;
-            var selectedBefore = SelectedDeviceRow;
-            refreshingDevices = true;
-            try
-            {
-                // Keep disconnected rows for the current listener session. Do not
-                // silently switch the destination if the selected scale disconnects.
-                foreach (DataGridViewRow gridRow in devices.Rows)
-                {
-                    var info = (DeviceRow)gridRow.Tag;
-                    info.Online = snapshot.Contains(info.Device) && info.Device.isAuthenticated;
-                }
-                foreach (var d in snapshot)
-                {
-                    var existing = devices.Rows.Cast<DataGridViewRow>()
-                        .FirstOrDefault(r => ReferenceEquals(((DeviceRow)r.Tag).Device, d));
-                    if (existing != null) { ((DeviceRow)existing.Tag).Online = true; continue; }
-
-                    // A re-authenticated stable ID replaces its offline session.
-                    // Do not reuse stale configuration values from that session.
-                    var previous = devices.Rows.Cast<DataGridViewRow>()
-                        .FirstOrDefault(r => !((DeviceRow)r.Tag).Online &&
-                            !string.IsNullOrEmpty(d.ID) && string.Equals(((DeviceRow)r.Tag).Device.ID, d.ID, StringComparison.Ordinal));
-                    var info = new DeviceRow(d) { Online = true };
-                    if (previous == null)
-                    {
-                        int index = devices.Rows.Add();
-                        previous = devices.Rows[index];
-                    }
-                    previous.Tag = info;
-                }
-                foreach (DataGridViewRow gridRow in devices.Rows)
-                    UpdateDeviceGridRow(gridRow, (DeviceRow)gridRow.Tag);
-
-                if (wasEmpty && devices.Rows.Count > 0)
-                    devices.CurrentCell = devices.Rows[0].Cells[0];
-            }
-            finally { refreshingDevices = false; }
-            if (!ReferenceEquals(selectedBefore, SelectedDeviceRow))
-                devices_CurrentCellChanged(devices, EventArgs.Empty);
-            else
-            {
-                // A disconnected session must not retain an active pending read.
-                if (settingsReadPending != null && !snapshot.Contains(settingsReadPending))
-                    settingsReadPending = null;
-                UpdateConnectionState();
-            }
-        }
-
-        private static string DisplayTime(DateTime time) =>
-            time == DateTime.MinValue ? "—" : time.ToString("yyyy/MM/dd HH:mm:ss", CultureInfo.InvariantCulture);
-
-        private void UpdateDeviceGridRow(DataGridViewRow row, DeviceRow info)
-        {
-            var d = info.Device;
-            string board, software, full;
-            bool parsed = PlusProtocolProfile.TryParseTPlusFirmware(d.Name, out board, out software, out full);
-            string status = !info.Online ? "قطع ارتباط" : d.MaintenanceMode ? "حالت ارتقا" :
-                d.HasActivePlusTransfer ? "در حال انتقال" : "آنلاین";
-            object[] values = { status, info.ScaleNumber, d.ClientIP, d.ProtocolProfile.Model,
-                parsed ? software : (d.Name ?? "—"), parsed ? board : "—",
-                info.DisplayName, d.ID, DisplayTime(d.AuthenticatedAt) };
-            for (int index = 0; index < values.Length; index++)
-                if (!Equals(row.Cells[index].Value, values[index])) row.Cells[index].Value = values[index];
-            row.Cells[0].Style.ForeColor = !info.Online ? Color.FromArgb(170, 52, 39) :
-                d.MaintenanceMode ? Color.DarkOrange : Color.FromArgb(21, 118, 78);
-        }
-
-        private void ShowDeviceDetails(DeviceRow info)
-        {
-            if (info == null) { deviceDetails.Text = "برای مشاهده مشخصات و تعیین مقصد عملیات، یک ردیف انتخاب کنید."; return; }
-            var d = info.Device;
-            deviceDetails.Text = "Authentication name: " + (d.Name ?? "—") + " | ID: " + d.ID +
-                Environment.NewLine + "نام ترازو: " + info.DisplayName + " | شماره ترازو: " + info.ScaleNumber +
-                " | سریال: " + info.Serial + " | زمان احراز هویت: " + DisplayTime(d.AuthenticatedAt) +
-                Environment.NewLine + "Heartbeat: " + (d.Hearbeat ? "فعال" : "غیرفعال") +
-                " | آخرین بررسی: " + DisplayTime(d.LastVerifyTime) +
-                " | ID regenerated: " + (d.WasIdRegenerated ? "Yes" : "No") +
-                " | Upgrade mode: " + (d.MaintenanceMode ? "Yes" : "No") +
-                " | Codec: " + (d.UsesServerTextCodec ? "T-PLUS V14+" : "CP1256");
-        }
-
-        private SibeSadr_Device RequireDevice()
-        {
-            var row = SelectedDeviceRow;
-            if (server == null || row == null || !row.Online ||
-                !server.Connected_Devices.Contains(row.Device) || !row.Device.isAuthenticated || row.Device.MaintenanceMode)
-                throw new InvalidOperationException("از تب ترازوها یک ترازوی آنلاین و آماده انتخاب کنید.");
-            return row.Device;
-        }
 
         private List<PLU> ParseProducts()
         {
@@ -870,7 +798,7 @@ namespace SadrRetailScaleSDK.Direct
             return number;
         }
 
-        private static string Describe(SibeSadr_Device d) => d == null ? "-" : d.ID + " | " + d.Name + " | " + d.ProtocolProfile.Model + " | " + d.ClientIP;
+
         private void WriteLog(string text)
         {
             if (closing || IsDisposed || !IsHandleCreated) return;
@@ -884,15 +812,17 @@ namespace SadrRetailScaleSDK.Direct
             lastStatus.Text = text;
         }
 
+
+        private void clearLogButton_Click(object sender, EventArgs e) => log.Clear();
+        private void exportLogButton_Click(object sender, EventArgs e) => Run(() =>
+        {
+            if(saveLogDialog.ShowDialog(this)==DialogResult.OK)System.IO.File.WriteAllText(saveLogDialog.FileName,log.Text,new System.Text.UTF8Encoding(true));
+        });
         private sealed class DeviceRow
         {
-            public SibeSadr_Device Device { get; }
-            public bool Online { get; set; }
-            public string ScaleNumber { get; set; } = "—";
-            public string DisplayName { get; set; } = "—";
-            public string Serial { get; set; } = "—";
-            public DeviceRow(SibeSadr_Device device) { Device = device; }
-            public override string ToString() => Describe(Device);
+            public IPAddress Address;
+            public ScaleConnectionStatus Status;
+            public string ScaleNumber="—", DisplayName="—", Serial="—";
         }
     }
 }
