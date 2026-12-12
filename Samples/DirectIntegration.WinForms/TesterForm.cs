@@ -102,7 +102,7 @@ namespace SadrRetailScaleSDK.Direct
             foreach (var product in SampleProducts.Create())
                 products.Rows.Add(product.ID, product.Barcode, product.Name, product.Price,
                     product.Plu_Type == PLUType.Weight ? "وزنی" : "تعدادی",
-                    product.VirtualCode, product.DiscountPercent, product.TaxPercent,
+                    product.ItemCode, product.DiscountPercent, product.TaxPercent,
                     product.ShelfDate, product.Stock, product.ThePurchasePrice, product.PointOfOrder);
         }
 
@@ -114,7 +114,7 @@ namespace SadrRetailScaleSDK.Direct
             var actual = ParseProducts();
             if (actual.Count != expected.Count ||
                 actual.Where((item, i) => item.ID != expected[i].ID ||
-                    item.Barcode != expected[i].Barcode || item.VirtualCode != expected[i].VirtualCode ||
+                    item.Barcode != expected[i].Barcode || item.ItemCode != expected[i].ItemCode ||
                     item.Name != expected[i].Name || item.Price != expected[i].Price ||
                     item.Plu_Type != expected[i].Plu_Type ||
                     item.DiscountPercent != expected[i].DiscountPercent ||
@@ -128,8 +128,8 @@ namespace SadrRetailScaleSDK.Direct
             if (duplicateBarcodes.Count != expected.Count ||
                 duplicateBarcodes[0].Barcode != duplicateBarcodes[1].Barcode ||
                 duplicateBarcodes[0].ID == duplicateBarcodes[1].ID ||
-                duplicateBarcodes[0].VirtualCode != expected[0].VirtualCode ||
-                duplicateBarcodes[1].VirtualCode != expected[1].VirtualCode)
+                duplicateBarcodes[0].ItemCode != expected[0].ItemCode ||
+                duplicateBarcodes[1].ItemCode != expected[1].ItemCode)
                 throw new InvalidOperationException("Duplicate barcodes must be accepted with distinct PLU IDs.");
             LoadSampleProducts();
             var tplus = DescribeParameters(true, new[] { new Parameter((ParameterType)4, "غرفه"), new Parameter((ParameterType)43, "1") });
@@ -420,13 +420,13 @@ namespace SadrRetailScaleSDK.Direct
             candidate.PluSetReceived += (d, value) =>
             {
                 var data = d.PLU_SET == null ? new string[0] : d.PLU_SET.Select(x => string.Join(";", new[] {
-                    x.ID.ToString(CultureInfo.InvariantCulture), x.Barcode, x.VirtualCode, x.Name,
+                    x.ID.ToString(CultureInfo.InvariantCulture), x.Barcode, x.ItemCode, x.Name,
                     x.Price.ToString(CultureInfo.InvariantCulture), x.DiscountPercent.ToString(CultureInfo.InvariantCulture),
                     x.TaxPercent.ToString(CultureInfo.InvariantCulture), x.ShelfDate.ToString(CultureInfo.InvariantCulture),
                     x.Plu_Type.ToString(), x.Stock.ToString(CultureInfo.InvariantCulture),
                     x.ThePurchasePrice.ToString(CultureInfo.InvariantCulture), x.PointOfOrder.ToString(CultureInfo.InvariantCulture)
                 })).ToArray();
-                ShowReadback(d, "PLU — ID;Barcode;VirtualCode;Name;Price;Discount;Tax;ShelfDate;Type;Stock;PurchasePrice;PointOfOrder", data);
+                ShowReadback(d, "PLU — ID;Barcode;ItemCode;Name;Price;Discount;Tax;ShelfDate;Type;Stock;PurchasePrice;PointOfOrder", data);
             };
             candidate.PluSetWriteConfirmed += d => WriteLog("PLU write confirmed: " + Describe(d));
             candidate.HotkeyMappingsReceived += (d, mappings) => ShowReadback(d, "Hotkeys — KeyNumber;PluNumber",
@@ -699,11 +699,11 @@ namespace SadrRetailScaleSDK.Direct
                 uint shelf = OptionalUInt(row, 8);
                 if (discount > 100 || tax > byte.MaxValue || shelf > byte.MaxValue)
                     throw new ArgumentException("تخفیف باید بین ۰ و ۱۰۰ و مالیات و ماندگاری بین ۰ و ۲۵۵ باشند. ردیف " + (row.Index + 1));
-                var virtualCode = CellText(row, 5);
-                if (new[] { barcode, virtualCode, name }.Any(v => v.IndexOfAny(new[] { '\t', '\r', '\n' }) >= 0))
+                var itemCode = CellText(row, 5);
+                if (new[] { barcode, itemCode, name }.Any(v => v.IndexOfAny(new[] { '\t', '\r', '\n' }) >= 0))
                     throw new ArgumentException("فیلد متنی دارای جداکننده نامعتبر است. ردیف " + (row.Index + 1));
                 list.Add(new PLU {
-                    ID = UInt(CellText(row, 0)), Barcode = barcode, VirtualCode = virtualCode,
+                    ID = UInt(CellText(row, 0)), Barcode = barcode, ItemCode = itemCode,
                     Name = name, Price = UInt(CellText(row, 3)),
                     Plu_Type = type == "وزنی" ? PLUType.Weight : PLUType.Quantity,
                     DiscountPercent = (byte)discount, TaxPercent = tax, ShelfDate = shelf,
