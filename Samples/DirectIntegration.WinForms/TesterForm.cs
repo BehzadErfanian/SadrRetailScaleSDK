@@ -88,12 +88,12 @@ namespace SadrRetailScaleSDK.Direct
                     item.Plu_Type != expected[i].Plu_Type).Any())
                 throw new InvalidOperationException("Sample product grid mapping failed.");
             var tplus = DescribeParameters(true, new[] { new Parameter((ParameterType)4, "غرفه"), new Parameter((ParameterType)43, "1") });
-            if (!tplus.Any(x => x.Number == 4 && x.Editable && x.Title == "نام غرفه") ||
+            if (!tplus.Any(x => x.Number == 4 && x.Received && x.Title == "نام غرفه") ||
                 tplus.Any(x => x.Number >= 50 && x.Number <= 71) ||
                 !tplus.Any(x => x.Number == 43 && x.Choices.Count == 2))
                 throw new InvalidOperationException("T-PLUS parameter grid metadata failed.");
             var legacy = DescribeParameters(false, new[] { new Parameter(ParameterType.BoothName, "غرفه") });
-            if (!legacy.Any(x => x.Number == 42 && x.Editable) || legacy.Any(x => x.Number == 43))
+            if (!legacy.Any(x => x.Number == 42 && x.Received) || legacy.Any(x => x.Number == 43))
                 throw new InvalidOperationException("PLUS parameter grid metadata failed.");
             LoadSampleKeys();
             var mappings = ParseKeys();
@@ -183,7 +183,7 @@ namespace SadrRetailScaleSDK.Direct
             foreach (DataGridViewRow row in parameterGrid.Rows)
             {
                 var setting = row.Tag as ParameterRow;
-                if (setting == null || !setting.Editable) continue;
+                if (setting == null) continue;
                 string value = Convert.ToString(row.Cells[3].Value, CultureInfo.InvariantCulture) ?? "";
                 if (value == setting.Original) continue;
                 if (value.IndexOfAny(new[] { '\t', '\r', '\n' }) >= 0)
@@ -208,7 +208,7 @@ namespace SadrRetailScaleSDK.Direct
         {
             public int Number;
             public string Key, Title, Original;
-            public bool Editable, TPlus, Network;
+            public bool Received, TPlus, Network;
             public Dictionary<string, string> Choices;
         }
 
@@ -225,7 +225,7 @@ namespace SadrRetailScaleSDK.Direct
                     string value;
                     bool received = values.TryGetValue(d.Number, out value);
                     result.Add(new ParameterRow { Number = d.Number, Key = d.Key, Title = d.Title,
-                        Original = value ?? "", Editable = received && d.Number != 11,
+                        Original = value ?? "", Received = received,
                         TPlus = true, Network = d.IsNetwork, Choices = d.Choices });
                 }
             }
@@ -235,14 +235,13 @@ namespace SadrRetailScaleSDK.Direct
                 {
                     int n = (int)key;
                     // User/password, clock, legacy reset and unsupported special functions
-                    // are not general settings. Read-only firmware identity remains visible.
+                    // are not general settings. Displayed values can be edited by the developer.
                     if (n == 21 || n == 34 || n == 43 || (n >= 50 && n <= 71)) continue;
                     string value;
                     bool received = values.TryGetValue(n, out value);
                     result.Add(new ParameterRow { Number = n, Key = key.ToString(),
                         Title = LegacyParameterTitle(n, key.ToString()), Original = value ?? "",
-                        Editable = received && n != 4 && n != 44 && n != 45 && n != 46 &&
-                            LegacyPlusParameterCatalog.IsAllowedInGeneralEditor(key),
+                        Received = received,
                         Network = n == 10 || n == 11 || (n >= 23 && n <= 27),
                         Choices = LegacyPlusParameterCatalog.GetChoices(n) });
                 }
@@ -302,10 +301,10 @@ namespace SadrRetailScaleSDK.Direct
                     foreach (var setting in rows)
                     {
                         int index = parameterGrid.Rows.Add(setting.Number, setting.Title, setting.Key,
-                            setting.Original, setting.Editable ? "" : "فقط خواندنی / دریافت نشده");
+                            setting.Original, setting.Received ? "" : "دریافت نشده");
                         var row = parameterGrid.Rows[index];
                         row.Tag = setting;
-                        if (setting.Editable && setting.Choices.Count > 0)
+                        if (setting.Choices.Count > 0)
                         {
                             // Cells are row data, not UI controls. Use the model-specific
                             // code/label mapping rather than guessing from the legacy enum.
@@ -318,10 +317,9 @@ namespace SadrRetailScaleSDK.Direct
                             row.Cells[3] = cell;
                             cell.Value = setting.Original;
                         }
-                        row.Cells[3].ReadOnly = !setting.Editable;
-                        if (!setting.Editable) row.Cells[3].Style.BackColor = Color.FromArgb(241, 245, 249);
+                        row.Cells[3].ReadOnly = false;
                     }
-                    parameterHint.Text = Describe(device) + " | " + rows.Count + " پارامتر | فقط مقادیر تغییرکرده ارسال می‌شوند.";
+                    parameterHint.Text = Describe(device) + " | " + rows.Count + " پارامتر | همه مقادیر قابل ویرایش‌اند؛ فقط تغییرات ارسال می‌شوند.";
                     if (showSettingsAfterRead) tabs.SelectedTab = parameterPage;
                     UpdateConnectionState();
                 }));
