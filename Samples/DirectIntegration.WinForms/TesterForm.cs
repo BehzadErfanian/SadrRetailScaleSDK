@@ -15,6 +15,8 @@ namespace SadrRetailScaleSDK.Direct
         private SibeSadr_Server server;
         private const int MaximumDisplayedSales = 2000;
         private volatile bool closing;
+        private SibeSadr_Device settingsDevice;
+        private SibeSadr_Device settingsReadPending;
 
         public TesterForm()
         {
@@ -46,7 +48,17 @@ namespace SadrRetailScaleSDK.Direct
 
         private void sampleProductsButton_Click(object sender, EventArgs e) => LoadSampleProducts();
         private void sampleKeysButton_Click(object sender, EventArgs e) => LoadSampleKeys();
-        private void devices_SelectedIndexChanged(object sender, EventArgs e) => UpdateConnectionState();
+        private void devices_SelectedIndexChanged(object sender, EventArgs e)
+        {
+            var selected = devices.SelectedItem as DeviceRow;
+            if (settingsDevice != (selected == null ? null : selected.Device))
+            {
+                settingsDevice = null;
+                parameterGrid.Rows.Clear();
+                parameterHint.Text = "برای نمایش مقادیر واقعی، تنظیمات را از ترازوی انتخاب‌شده دریافت کنید.";
+            }
+            UpdateConnectionState();
+        }
 
         private void LoadSampleProducts()
         {
@@ -68,6 +80,14 @@ namespace SadrRetailScaleSDK.Direct
                     item.Name != expected[i].Name || item.Price != expected[i].Price ||
                     item.Plu_Type != expected[i].Plu_Type).Any())
                 throw new InvalidOperationException("Sample product grid mapping failed.");
+            var tplus = DescribeParameters(true, new[] { new Parameter((ParameterType)4, "غرفه"), new Parameter((ParameterType)43, "1") });
+            if (!tplus.Any(x => x.Number == 4 && x.Editable && x.Title == "نام غرفه") ||
+                tplus.Any(x => x.Number >= 50 && x.Number <= 71) ||
+                !tplus.Any(x => x.Number == 43 && x.Choices.Count == 2))
+                throw new InvalidOperationException("T-PLUS parameter grid metadata failed.");
+            var legacy = DescribeParameters(false, new[] { new Parameter(ParameterType.BoothName, "غرفه") });
+            if (!legacy.Any(x => x.Number == 42 && x.Editable) || legacy.Any(x => x.Number == 43))
+                throw new InvalidOperationException("PLUS parameter grid metadata failed.");
             LoadSampleKeys();
             var mappings = ParseKeys();
             HotkeyMapping.ValidateFull(mappings);
@@ -96,7 +116,9 @@ namespace SadrRetailScaleSDK.Direct
             disconnectButton.Enabled = connected;
             sendProductsButton.Enabled = replaceProductsButton.Enabled = updateProductsButton.Enabled = readProductsButton.Enabled = connected;
             readKeysButton.Enabled = sendKeysButton.Enabled = tplus;
-            boothButton.Enabled = readParametersButton.Enabled = timeButton.Enabled = messageButton.Enabled = usernameButton.Enabled = passwordButton.Enabled = connected;
+            readParametersButton.Enabled = connected && settingsReadPending == null;
+            sendParametersButton.Enabled = connected && settingsDevice == row.Device && settingsReadPending == null && parameterGrid.Rows.Count > 0;
+            timeButton.Enabled = messageButton.Enabled = usernameButton.Enabled = passwordButton.Enabled = connected;
             serverStatus.Text = running ? "سرور فعال | ترازو: " + devices.Items.Count : "سرور متوقف";
             serverStatus.ForeColor = running ? Color.FromArgb(21, 118, 78) : Color.FromArgb(100, 116, 139);
         }
@@ -123,10 +145,164 @@ namespace SadrRetailScaleSDK.Direct
             HotkeyMapping.ValidateFull(mappings);
             RequireTPlus().SendHotkeyMappingsToDevice(mappings);
         }));
-        private void boothButton_Click(object sender, EventArgs e) => Run(() => RequireDevice().SendParametersToDevice(new List<Parameter> { new Parameter(ParameterType.BoothName, booth.Text) }));
-        private void readParametersButton_Click(object sender, EventArgs e) => Run(() => RequireDevice().RequestParametersFromDevice());
+        private void readParametersButton_Click(object sender, EventArgs e) => Run(() =>
+        {
+            var device = RequireDevice();
+            settingsReadPending = device;
+            parameterHint.Text = "در انتظار دریافت تنظیمات از " + Describe(device);
+            UpdateConnectionState();
+            try { device.RequestParametersFromDevice(); }
+            catch { settingsReadPending = null; UpdateConnectionState(); throw; }
+        });
+
+        private void sendParametersButton_Click(object sender, EventArgs e) => Run(() =>
+        {
+            var device = RequireDevice();
+            if (!ReferenceEquals(settingsDevice, device))
+                throw new InvalidOperationException("ابتدا تنظیمات همین ترازو را دریافت کنید.");
+            parameterGrid.EndEdit();
+            var changes = new List<Parameter>();
+            bool network = false;
+            foreach (DataGridViewRow row in parameterGrid.Rows)
+            {
+                var setting = row.Tag as ParameterRow;
+                if (setting == null || !setting.Editable) continue;
+                string value = Convert.ToString(row.Cells[3].Value, CultureInfo.InvariantCulture) ?? "";
+                if (value == setting.Original) continue;
+                if (value.IndexOfAny(new[] { '\t', '\r', '\n' }) >= 0)
+                    throw new ArgumentException("مقدار نامعتبر: " + setting.Title);
+                if (setting.Choices.Count > 0 && !setting.Choices.ContainsKey(value))
+                    throw new ArgumentException("گزینه معتبر انتخاب کنید: " + setting.Title);
+                if (setting.TPlus) value = TPlusParameterCatalog.Normalize(setting.Number, value);
+                changes.Add(new Parameter((ParameterType)setting.Number, value));
+                network |= setting.Network;
+            }
+            if (changes.Count == 0) { WriteLog("هیچ تنظیمی تغییر نکرده است."); return; }
+            Action send = () =>
+            {
+                device.SendParametersToDevice(changes);
+                WriteLog("درخواست ارسال " + changes.Count + " تنظیم؛ منتظر تأیید ترازو.");
+            };
+            if (network) Confirm("تغییر تنظیمات شبکه ممکن است ارتباط ترازو را قطع کند. ادامه می‌دهید؟", send);
+            else send();
+        });
+
+        private sealed class ParameterRow
+        {
+            public int Number;
+            public string Key, Title, Original;
+            public bool Editable, TPlus, Network;
+            public Dictionary<string, string> Choices;
+        }
+
+        private static List<ParameterRow> DescribeParameters(bool tplus, IEnumerable<Parameter> parameters)
+        {
+            var values = parameters.Where(x => x != null).GroupBy(x => (int)x.Key)
+                .ToDictionary(g => g.Key, g => g.Last().Value ?? "");
+            var result = new List<ParameterRow>();
+            if (tplus)
+            {
+                foreach (var d in TPlusParameterCatalog.All)
+                {
+                    if (d.Group == "فقط تابع" || d.Group == "عدم نمایش") continue;
+                    string value;
+                    bool received = values.TryGetValue(d.Number, out value);
+                    result.Add(new ParameterRow { Number = d.Number, Key = d.Key, Title = d.Title,
+                        Original = value ?? "", Editable = received && d.Number != 11,
+                        TPlus = true, Network = d.IsNetwork, Choices = d.Choices });
+                }
+            }
+            else
+            {
+                foreach (ParameterType key in Enum.GetValues(typeof(ParameterType)))
+                {
+                    int n = (int)key;
+                    // User/password, clock, legacy reset and unsupported special functions
+                    // are not general settings. Read-only firmware identity remains visible.
+                    if (n == 21 || n == 34 || n == 43 || (n >= 50 && n <= 71)) continue;
+                    string value;
+                    bool received = values.TryGetValue(n, out value);
+                    result.Add(new ParameterRow { Number = n, Key = key.ToString(),
+                        Title = LegacyParameterTitle(n, key.ToString()), Original = value ?? "",
+                        Editable = received && n != 4 && n != 44 && n != 45 && n != 46 &&
+                            LegacyPlusParameterCatalog.IsAllowedInGeneralEditor(key),
+                        Network = n == 10 || n == 11 || (n >= 23 && n <= 27),
+                        Choices = LegacyPlusParameterCatalog.GetChoices(n) });
+                }
+            }
+            return result.OrderBy(x => x.Number).ToList();
+        }
+
+        private static string LegacyParameterTitle(int number, string fallback)
+        {
+            switch (number)
+            {
+                case 1: return "نام فروشگاه"; case 2: return "آدرس فروشگاه"; case 3: return "تلفن";
+                case 4: return "شماره ترازو"; case 5: return "متن انتهای ۱"; case 6: return "متن انتهای ۲";
+                case 7: return "چاپ دو خط نام کالا"; case 8: return "چاپ بارکد سطر"; case 9: return "بارکد تجمیعی";
+                case 10: return "نوع اتصال"; case 11: return "پورت محلی"; case 12: return "محافظ نمایشگر";
+                case 13: return "فعال‌سازی رند کردن"; case 14: return "مقدار رند"; case 15: return "نوع رند";
+                case 16: return "فیلدهای حافظه"; case 17: return "فعال‌سازی مالیات"; case 18: return "درصد مالیات";
+                case 19: return "فعال‌سازی تخفیف"; case 20: return "درصد تخفیف"; case 22: return "نام دستگاه";
+                case 23: return "آی‌پی ترازو"; case 24: return "آی‌پی سرور"; case 25: return "گیت‌وی";
+                case 26: return "ساب‌نت"; case 27: return "پورت سرور"; case 28: return "نوع ارتباط سریال";
+                case 29: return "سایز لیبل"; case 30: return "حالت لیبل"; case 31: return "تنظیمات لیبل";
+                case 32: return "فونت لیبل"; case 33: return "شماره غرفه"; case 35: return "نوع تخفیف";
+                case 36: return "فروش با وزن پایدار"; case 37: return "فروش با برگشت به صفر";
+                case 38: return "فروش سریع"; case 39: return "کنترل حذف"; case 40: return "تغییر قیمت";
+                case 41: return "حالت کاری"; case 42: return "نام غرفه"; case 44: return "نسخه برنامه";
+                case 45: return "سایز فریمور"; case 46: return "آخرین آپدیت موفق"; case 47: return "صدای بازر";
+                case 48: return "واحد پول"; case 49: return "سرعت سریال"; case 72: return "چاپ نام غرفه";
+                case 73: return "چاپ نام کاربر"; case 74: return "فلگ بارکد وزنی"; case 75: return "فلگ بارکد تعدادی";
+                case 76: return "فلگ بارکد دستی"; case 80: return "متن انتهای ۳"; case 81: return "متن ابتدایی";
+                default: return fallback;
+            }
+        }
+
+        private void ShowParameters(SibeSadr_Device device, List<ParameterRow> rows)
+        {
+            if (closing || IsDisposed || !IsHandleCreated) return;
+            try
+            {
+                BeginInvoke(new Action(() =>
+                {
+                    if (closing || IsDisposed) return;
+                    if (ReferenceEquals(settingsReadPending, device)) settingsReadPending = null;
+                    var selected = devices.SelectedItem as DeviceRow;
+                    if (selected == null || !ReferenceEquals(selected.Device, device)) { UpdateConnectionState(); return; }
+                    parameterGrid.Rows.Clear();
+                    settingsDevice = device;
+                    foreach (var setting in rows)
+                    {
+                        int index = parameterGrid.Rows.Add(setting.Number, setting.Title, setting.Key,
+                            setting.Original, setting.Editable ? "" : "فقط خواندنی / دریافت نشده");
+                        var row = parameterGrid.Rows[index];
+                        row.Tag = setting;
+                        if (setting.Editable && setting.Choices.Count > 0)
+                        {
+                            // Cells are row data, not UI controls. Use the model-specific
+                            // code/label mapping rather than guessing from the legacy enum.
+                            var choices = setting.Choices.Select(x => new KeyValuePair<string,string>(
+                                x.Key, x.Key + " - " + x.Value)).ToList();
+                            if (!setting.Choices.ContainsKey(setting.Original))
+                                choices.Add(new KeyValuePair<string,string>(setting.Original, setting.Original + " (مقدار فعلی)"));
+                            var cell = new DataGridViewComboBoxCell { DataSource = choices,
+                                ValueMember = "Key", DisplayMember = "Value", FlatStyle = FlatStyle.Flat };
+                            row.Cells[3] = cell;
+                            cell.Value = setting.Original;
+                        }
+                        row.Cells[3].ReadOnly = !setting.Editable;
+                        if (!setting.Editable) row.Cells[3].Style.BackColor = Color.FromArgb(241, 245, 249);
+                    }
+                    parameterHint.Text = Describe(device) + " | " + rows.Count + " پارامتر | فقط مقادیر تغییرکرده ارسال می‌شوند.";
+                    tabs.SelectedTab = parameterPage;
+                    UpdateConnectionState();
+                }));
+            }
+            catch (InvalidOperationException) { }
+        }
         private void timeButton_Click(object sender, EventArgs e) => Run(() => RequireDevice().SetDeviceDateTime(DateTime.Now));
-        private void messageButton_Click(object sender, EventArgs e) => Run(() => RequireDevice().ShowManualDeviceMessage(message.Text, "SADR", 5, true, beep.Checked));
+        private void messageButton_Click(object sender, EventArgs e) => Run(() => RequireDevice().ShowManualDeviceMessage(message.Text, messageTitle.Text, (int)messageDuration.Value, closeByKey.Checked, beep.Checked));
         private void usernameButton_Click(object sender, EventArgs e) => Run(() => RequireDevice().SetDeviceUserName((UserType)user.SelectedItem, username.Text));
         private void passwordButton_Click(object sender, EventArgs e) => Run(() => Confirm("رمز کاربر ترازو تغییر خواهد کرد.", () =>
         {
@@ -152,8 +328,16 @@ namespace SadrRetailScaleSDK.Direct
             if (server != null) return;
             var candidate = new SibeSadr_Server { Port = (int)port.Value };
             candidate.DeviceConnected += d => WriteLog("Connected/authenticated: " + Describe(d));
-            candidate.DeviceDisconnected += d => WriteLog("Disconnected: " + Describe(d));
-            candidate.CommandError += (d, e) => WriteLog("Command error [" + Describe(d) + "]: " + e.Message);
+            candidate.DeviceDisconnected += d =>
+            {
+                WriteLog("Disconnected: " + Describe(d));
+                ClearPendingParameterRead(d);
+            };
+            candidate.CommandError += (d, e) =>
+            {
+                WriteLog("Command error [" + Describe(d) + "]: " + e.Message);
+                ClearPendingParameterRead(d);
+            };
             candidate.PlusTransferCompleted += (d, r) => WriteLog("Transfer [" + Describe(d) + "] " + r.OperationName + " / " + r.OperationId + " success=" + r.IsSuccessful + " retries=" + r.RetryCount + " duration=" + r.Duration);
             candidate.TransferProgress += (d, c, value) => WriteLog("Progress [" + Describe(d) + "] " + c + ": " + value);
             candidate.PluSetReceived += (d, value) =>
@@ -171,11 +355,9 @@ namespace SadrRetailScaleSDK.Direct
             candidate.HotkeyMappingsWriteConfirmed += d => WriteLog("Hotkey write confirmed: " + Describe(d));
             candidate.ParametersReceived += (d, value) =>
             {
-                // Do not display or export authentication values. Show parameter identifiers;
-                // the sample demonstrates accessing readback on the device instance.
-                var data = d.Parameteres == null ? new string[0] : d.Parameteres.Select(x =>
-                    ((int)x.Key).ToString(CultureInfo.InvariantCulture) + " | " + x.Key).ToArray();
-                ShowReadback(d, "Parameters — number and key (values hidden)", data);
+                var rows = DescribeParameters(string.Equals(d.ProtocolProfile.Model, "T-PLUS", StringComparison.OrdinalIgnoreCase),
+                    d.Parameteres ?? new List<Parameter>());
+                ShowParameters(d, rows);
             };
             candidate.ParametersWriteConfirmed += d => WriteLog("Parameters write confirmed: " + Describe(d));
             candidate.ManualDeviceMessageConfirmed += d => WriteLog("Message confirmed: " + Describe(d));
@@ -195,10 +377,27 @@ namespace SadrRetailScaleSDK.Direct
             catch { candidate.Dispose(); server = null; port.Enabled = salesMode.Enabled = true; throw; }
         }
 
+        private void ClearPendingParameterRead(SibeSadr_Device device)
+        {
+            if (closing || IsDisposed || !IsHandleCreated) return;
+            try { BeginInvoke(new Action(() =>
+            {
+                if (ReferenceEquals(settingsReadPending, device))
+                {
+                    settingsReadPending = null;
+                    UpdateConnectionState();
+                }
+            })); }
+            catch (InvalidOperationException) { }
+        }
+
         private void StopServer()
         {
             var current = server;
             server = null;
+            settingsReadPending = null;
+            settingsDevice = null;
+            parameterGrid.Rows.Clear();
             try { if (current != null) current.Dispose(); }
             finally {
                 devices.Items.Clear(); port.Enabled = true;
@@ -248,6 +447,14 @@ namespace SadrRetailScaleSDK.Direct
                     ShowSelectedSale();
                     salesCount.Text = "فاکتورهای نمایشی: " + pendingSales.Rows.Count;
                     WriteLog("CompleteInvoiceReceived: " + row);
+                    // Show raw decoded text, never silently substitute catalog names.
+                    foreach (var item in row.Invoice.Records)
+                    {
+                        if (item.Name != null && item.Name.Contains("0"))
+                            WriteLog("Sale name diagnostic | PLU " + item.PLU_ID + " | " + item.Name +
+                                " | Unicode: " + string.Join(" ", item.Name.Select(c => ((int)c).ToString("X4"))) +
+                                " | Firmware: " + device.Name);
+                    }
                 }));
             }
             catch (InvalidOperationException) { }
