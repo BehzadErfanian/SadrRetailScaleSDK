@@ -79,7 +79,7 @@ var server = new SibeSadr_Server
 server.Open();
 ```
 
-تغییر NetworkProfile هنگام باز بودن سرور مجاز نیست. منطق ACK، Retry و سلامت ارتباط موجود حفظ شده است. نام پروفایل در Diagnostics ثبت می‌شود. Connect اولیه محدود و Managed Connection هنوز در دست توسعه‌اند.
+تغییر NetworkProfile هنگام باز بودن سرور مجاز نیست. منطق ACK، Retry و سلامت ارتباط موجود حفظ شده است. نام پروفایل در Diagnostics ثبت می‌شود. Connect اولیه محدود و Managed Connection در سورس جدید اضافه شده‌اند؛ پذیرش عملی باقی است.
 
 ## تنظیم ثبت خودکار خطا و رخدادهای مهم
 
@@ -98,3 +98,22 @@ server.Open();
 ErrorLogEnabled ثبت خودکار فایل Errors SDL را روشن/خاموش می‌کند. تغییر آن در زمان اجرا هم مجاز است. ErrorLogCompactMode رخدادهای مهم اتصال، خطاها و نتیجه Retry را بدون پیوست خودکار TCP خام ثبت می‌کند؛ بسته‌های عادی و Heartbeat موفق در این فایل ذخیره نمی‌شوند. تنظیم‌ها به دلیل زیرساخت مشترک Diagnostics در سطح فرایند هستند، نه برای هر ترازو یا هر نمونه سرور. پیش‌فرض موتور برای سازگاری با نرم‌افزار صدر همچنان ثبت خودکار فعال و حالت قبلی است؛ نمونه SDK حالت Compact را فعال می‌کند. خاموش کردن فایل خودکار به معنای قطع Event، تغییر ACK/Retry، خاموش کردن Capture دستی یا Windows Event Log بحرانی نیست؛ رکوردهای قبلاً صف‌شده ممکن است Flush شوند و فایل‌های قبلی حذف نمی‌شوند.
 
 چرخش فایل و پاک‌سازی دوره‌ای بر اساس اندازه و عمر در Diagnostics انجام می‌شود؛ سقف پوشه سقف دوره‌ای است، نه محدودیت سخت لحظه‌ای. فایل‌نویسی در مسیر ارتباط انجام نمی‌شود. مسیر فایل با CommunicationDiagnostics.LogFolder قابل مشاهده و با Initialize در آغاز برنامه قابل تعیین است؛ میزبان هنگام خروج نهایی CommunicationDiagnostics.Shutdown را فراخوانی کند. در برنامه‌های چندسروری، یک میزبان مالک تنظیم و Shutdown زیرساخت مشترک است. حالت Compact حذف raw را تضمین می‌کند ولی پالایش کامل تمام متن خطاها از اطلاعات حساس هنوز تأیید نشده؛ قبل از ارسال فایل به پشتیبانی بررسی شود. برای عیب‌یابی تخصصی Capture زمان‌دار جداگانه موجود است.
+
+## عملیات محافظت‌شده در Managed Mode
+
+در آدریان فقط از API سطح سرور استفاده شود، نه فراخوانی مستقیم متدهای low-level روی شیء SibeSadr_Device. این مسیر برای هر ترازو یک رزرو مستقل دارد؛ درخواست دوم، چه تکرار همان فرمان و چه فرمان متفاوت، بلافاصله Busy و شناسه عملیات فعال را برمی‌گرداند و صف یا worker جدید ایجاد نمی‌کند. اگر نشست آماده نیست NotReady همراه وضعیت ارتباط برمی‌گردد. پس از پایان عملیات، درخواست تازه مجاز است؛ Busy کوتاه در زمان پاک‌سازی پروتکل یا فرمان داخلی ترازو نیز طبیعی است. دریافت فروش مستقل و event-driven باقی می‌ماند.
+
+```csharp
+ScaleOperationResult result = await server.SendManagedProductsAndKeysAsync(address, products, keys);
+if (result.Status == ScaleOperationStatus.Busy)
+{
+    // هیچ درخواست جدیدی به ترازو ارسال نشده است.
+    // ActiveOperation و ActiveOperationId در صورت اشغال توسط درخواست میزبان مشخص‌اند.
+}
+```
+
+متدهای محافظت‌شده: SendManagedProductsAsync، SendManagedHotkeysAsync، SendManagedProductsAndKeysAsync، ReadManagedProductsAsync، ReadManagedHotkeysAsync، ReadManagedParametersAsync، SendManagedParametersAsync، SetManagedScaleLockAsync، SetManagedDateTimeAsync، ShowManagedMessageAsync، SetManagedUsernameAsync، ChangeManagedPasswordAsync، ReadManagedUserAsync و SendManagedUserAsync.
+
+نتیجه دارای OperationId، Operation، Status، Connection، ActiveOperation، ActiveOperationId، Reason، Duration و Data است. موفقیت فقط با پاسخ معتبر پروتکل گزارش می‌شود. داده دریافت در Data قرار دارد. برای تغییر رمز، فعلاً ResponseReceived و پاسخ خام فرمان در Data برمی‌گردد؛ معنی دقیق موفق/ناموفق پاسخ فرمان ۱۴ باید در پذیرش سخت‌افزار مشخص شود. قطع یا Close عملیات فعال را پایان می‌دهد و درخواست ناموفق پس از اتصال مجدد خودکار تکرار نمی‌شود. در ارسال ترکیبی، موفقیت کالا و شکست کلید PartialSuccess است. فرمان بی‌پاسخ از retry فعلی موتور استفاده می‌کند؛ watchdog نهایی فقط برای عملیات گیرکرده در نظر گرفته شده است.
+
+توجه: حفاظت مذکور برای API Managed است. API خام موجود به دلیل سازگاری نرم‌افزار صدر حفظ شده و نباید در کد آدریان استفاده شود. نتیجه Busy به معنی ایجاد صف ارسال بعدی نیست. Open/Close تکراری چرخه موازی ایجاد نمی‌کند. Event وضعیت روی worker مشترک تحویل می‌شود؛ در صورت توقف طولانی مصرف‌کننده، صف محدود است و گزارش overflow و شماره Sequence امکان استعلام مجدد وضعیت را فراهم می‌کنند. تعداد workerهای دریافت TCP همچنان تابع معماری فعلی موتور است؛ ظرفیت عملیاتی و shutdown تحت فشار نیازمند تست است.
