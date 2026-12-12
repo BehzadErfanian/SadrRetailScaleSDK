@@ -25,7 +25,6 @@ namespace SadrRetailScaleSDK.Direct
         private DataGridViewTextBoxColumn deviceNameCol;
         private DataGridViewTextBoxColumn deviceIdCol;
         private DataGridViewTextBoxColumn deviceAuthCol;
-        private Button captureButton;
         private TabPage parameterPage;
         private TableLayoutPanel parameterLayout;
         private FlowLayoutPanel parameterBar;
@@ -174,7 +173,6 @@ namespace SadrRetailScaleSDK.Direct
             this.deviceNameCol = new DataGridViewTextBoxColumn();
             this.deviceIdCol = new DataGridViewTextBoxColumn();
             this.deviceAuthCol = new DataGridViewTextBoxColumn();
-            this.captureButton = new Button();
             this.parameterPage = new TabPage();
             this.parameterLayout = new TableLayoutPanel();
             this.parameterBar = new FlowLayoutPanel();
@@ -1573,21 +1571,6 @@ namespace SadrRetailScaleSDK.Direct
             this.apiTips.SetToolTip(this.exportLogButton, "Export UTF-8");
             this.logBar.Controls.Add(this.clearLogButton);
             this.logBar.Controls.Add(this.exportLogButton);
-            this.captureButton.Name = "captureButton";
-            this.captureButton.Text = "ضبط ارتباط (TCP)";
-            this.captureButton.AutoSize = true;
-            this.captureButton.MinimumSize = new Size(120, 34);
-            this.captureButton.Margin = new Padding(4);
-            this.captureButton.FlatStyle = FlatStyle.Flat;
-            this.captureButton.UseVisualStyleBackColor = false;
-            this.captureButton.FlatAppearance.MouseOverBackColor = Color.FromArgb(241, 245, 249);
-            this.captureButton.FlatAppearance.MouseDownBackColor = Color.FromArgb(226, 232, 240);
-            this.captureButton.EnabledChanged += new EventHandler(this.Button_EnabledChanged);
-            this.captureButton.BackColor = Color.White;
-            this.captureButton.ForeColor = Color.FromArgb(25, 47, 76);
-            this.captureButton.Click += new EventHandler(this.captureButton_Click);
-            this.apiTips.SetToolTip(this.captureButton, "ضبط اختیاری فریم خام برای ۵ دقیقه در پوشه محلی");
-            this.logBar.Controls.Add(this.captureButton);
             this.log.Name = "log";
             this.log.Dock = DockStyle.Fill;
             this.log.Multiline = true;

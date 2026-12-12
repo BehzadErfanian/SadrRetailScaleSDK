@@ -6,7 +6,6 @@ using System.Linq;
 using System.Net;
 using System.Windows.Forms;
 using SibeSadr;
-using SadrCommunicationDiagnostics;
 
 namespace SadrRetailScaleSDK.Direct
 {
@@ -70,7 +69,6 @@ namespace SadrRetailScaleSDK.Direct
         {
             closing = true;
             refresh.Stop();
-            try { if (CommunicationDiagnostics.FileCaptureEnabled) CommunicationDiagnostics.StopFileCapture(); } catch (Exception ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
             try { StopServer(); } catch (Exception ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
         }
 
@@ -370,30 +368,7 @@ namespace SadrRetailScaleSDK.Direct
             try { RequireDevice().ChangeDeviceUserPassword(oldPassword.Text, newPassword.Text, (UserType)user.SelectedItem); }
             finally { oldPassword.Clear(); newPassword.Clear(); }
         }));
-        private void refresh_Tick(object sender, EventArgs e) => Run(() =>
-        {
-            RefreshDevices();
-            CommunicationDiagnostics.PerformMaintenance();
-            captureButton.Text = CommunicationDiagnostics.FileCaptureEnabled ? "توقف ضبط" : "ضبط ارتباط (TCP)";
-        });
-        private void captureButton_Click(object sender, EventArgs e) => Run(() =>
-        {
-            if (CommunicationDiagnostics.FileCaptureEnabled)
-            {
-                CommunicationDiagnostics.StopFileCapture();
-                WriteLog("Capture saved: " + CommunicationDiagnostics.LastCaptureFilePath);
-                captureButton.Text = "ضبط ارتباط (TCP)";
-                return;
-            }
-            Confirm("فایل تشخیصی شامل داده خام ارتباط است. فقط روی ترازوی آزمایشی ضبط کنید و هنگام ضبط رمز یا اطلاعات واقعی ارسال نکنید.", () =>
-            {
-                string folder = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    "SadrRetailScaleSDK", "Capture");
-                CommunicationDiagnostics.StartTimedFileCapture(folder, true, TimeSpan.FromMinutes(5));
-                captureButton.Text = "توقف ضبط";
-                WriteLog("Capture started: " + folder);
-            });
-        });
+        private void refresh_Tick(object sender, EventArgs e) => Run(RefreshDevices);
 
         private void clearLogButton_Click(object sender, EventArgs e) => log.Clear();
         private void exportLogButton_Click(object sender, EventArgs e) => Run(() =>
@@ -420,11 +395,11 @@ namespace SadrRetailScaleSDK.Direct
             };
             candidate.CommandError += (d, e) =>
             {
-                WriteLog("Command error [" + Describe(d) + "]: " + e.Message);
+                WriteLog("خطای عملیات [" + Describe(d) + "]: " + (e == null ? "Unknown" : e.GetType().Name));
                 ClearPendingParameterRead(d);
             };
             candidate.PlusTransferCompleted += (d, r) => WriteLog("Transfer [" + Describe(d) + "] " + r.OperationName + " / " + r.OperationId + " success=" + r.IsSuccessful + " retries=" + r.RetryCount + " duration=" + r.Duration);
-            candidate.TransferProgress += (d, c, value) => WriteLog("Progress [" + Describe(d) + "] " + c + ": " + value);
+            candidate.TransferProgress += (d, c, value) => WriteLog("پیشرفت عملیات [" + Describe(d) + "]: " + value);
             candidate.PluSetReceived += (d, value) =>
             {
                 var data = d.PLU_SET == null ? new string[0] : d.PLU_SET.Select(x => string.Join(";", new[] {
@@ -434,7 +409,6 @@ namespace SadrRetailScaleSDK.Direct
                 ShowReadback(d, "PLU — ID;Barcode;Name;Price;Type;VirtualCode;Discount;Tax", data);
             };
             candidate.PluSetWriteConfirmed += d => WriteLog("PLU write confirmed: " + Describe(d));
-            candidate.PluUpdateConfirmed += d => WriteLog("PLU update confirmed: " + Describe(d));
             candidate.HotkeyMappingsReceived += (d, mappings) => ShowReadback(d, "Hotkeys — KeyNumber;PluNumber",
                 mappings.Select(x => x.KeyNumber + ";" + x.PluNumber).ToArray());
             candidate.HotkeyMappingsWriteConfirmed += d => WriteLog("Hotkey write confirmed: " + Describe(d));
@@ -536,14 +510,6 @@ namespace SadrRetailScaleSDK.Direct
                     ShowSelectedSale();
                     salesCount.Text = "فاکتورهای نمایشی: " + pendingSales.Rows.Count;
                     WriteLog("CompleteInvoiceReceived: " + row);
-                    // Show raw decoded text, never silently substitute catalog names.
-                    foreach (var item in row.Invoice.Records)
-                    {
-                        if (CommunicationDiagnostics.FileCaptureEnabled && item.Name != null && item.Name.Contains("0"))
-                            WriteLog("Sale name diagnostic | PLU " + item.PLU_ID + " | " + item.Name +
-                                " | Unicode: " + string.Join(" ", item.Name.Select(c => ((int)c).ToString("X4"))) +
-                                " | Firmware: " + device.Name);
-                    }
                 }));
             }
             catch (InvalidOperationException) { }
