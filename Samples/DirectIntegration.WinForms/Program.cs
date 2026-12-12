@@ -22,6 +22,9 @@ namespace SadrRetailScaleSDK.Direct
                         if (form.Controls.Count == 0) throw new InvalidOperationException("Form initialization failed.");
                         form.VerifySampleGrid();
                     }
+                    if (typeof(PLU).GetProperty("ItemCode") == null ||
+                        typeof(PLU).GetProperty("VirtualCode") != null)
+                        throw new InvalidOperationException("PLU item-code API contract is incorrect.");
                     var samples = SampleProducts.Create();
                     if (samples.Count(p => p.Plu_Type == PLUType.Weight) != 3 ||
                         samples.Count(p => p.Plu_Type == PLUType.Quantity) != 3 ||
