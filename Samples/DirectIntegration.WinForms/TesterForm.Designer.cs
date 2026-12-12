@@ -50,6 +50,7 @@ namespace SadrRetailScaleSDK.Direct
         private NumericUpDown port;
         private Label modeLabel;
         private ComboBox salesMode;
+        private ComboBox connectionMode;
         private Button startButton;
         private Button stopButton;
         private Label serverStatus;
@@ -198,6 +199,7 @@ namespace SadrRetailScaleSDK.Direct
             this.port = new NumericUpDown();
             this.modeLabel = new Label();
             this.salesMode = new ComboBox();
+            this.connectionMode = new ComboBox();
             this.startButton = new Button();
             this.stopButton = new Button();
             this.serverStatus = new Label();
@@ -361,6 +363,12 @@ namespace SadrRetailScaleSDK.Direct
             this.salesMode.Margin = new Padding(4, 7, 4, 3);
             this.salesMode.Items.AddRange(new object[] { "ACK خودکار", "بدون ACK (آزمایشی)" });
             this.apiTips.SetToolTip(this.salesMode, "SalesMode — قبل از Open تنظیم شود.");
+            this.connectionMode.Name = "connectionMode";
+            this.connectionMode.Width = 175;
+            this.connectionMode.DropDownStyle = ComboBoxStyle.DropDownList;
+            this.connectionMode.Margin = new Padding(4, 7, 4, 3);
+            this.connectionMode.Items.AddRange(new object[] { "اتصال خودکار", "اتصال دستی" });
+            this.apiTips.SetToolTip(this.connectionMode, "ConnectionMode — قبل از Open تنظیم شود.");
             this.startButton.Name = "startButton";
             this.startButton.Text = "شروع سرور";
             this.startButton.AutoSize = true;
@@ -405,6 +413,7 @@ namespace SadrRetailScaleSDK.Direct
             this.connection.Controls.Add(this.portLabel);
             this.connection.Controls.Add(this.port);
             this.connection.Controls.Add(this.modeLabel);
+            this.connection.Controls.Add(this.connectionMode);
             this.connection.Controls.Add(this.salesMode);
             this.connection.Controls.Add(this.startButton);
             this.connection.Controls.Add(this.stopButton);
