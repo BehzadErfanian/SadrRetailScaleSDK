@@ -16,14 +16,14 @@
     <Reference Include="System.Core"/>
     <Reference Include="System.Drawing"/>
     <Reference Include="System.Windows.Forms"/>
-    <Reference Include="SibeSadrServer.SadrGroup.ir">
-      <HintPath>..\..\Libraries\SibeSadrServer.SadrGroup.ir.dll</HintPath>
+    <Reference Include="SadrScaleSDK">
+      <HintPath>..\..\Libraries\SadrScaleSDK.dll</HintPath>
       <Private>true</Private>
     </Reference>
-    <Reference Include="SadrCommunicationDiagnostics">
-      <HintPath>..\..\Libraries\SadrCommunicationDiagnostics.dll</HintPath>
-      <Private>true</Private>
-    </Reference>
+    <Content Include="..\..\Libraries\SadrCommunicationDiagnostics.dll">
+      <Link>SadrCommunicationDiagnostics.dll</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
     <Compile Include="Program.cs"/>
     <Compile Include="SampleProducts.cs"/>
     <Compile Include="TesterForm.cs"><SubType>Form</SubType></Compile>
@@ -32,7 +32,7 @@
     <None Include="App.config"/>
   </ItemGroup>
   <Target Name="CheckApprovedLibraries" BeforeTargets="ResolveReferences" Condition="'$(DesignTimeBuild)' != 'true'">
-    <Error Condition="!Exists('..\..\Libraries\SibeSadrServer.SadrGroup.ir.dll')" Text="Missing approved SADR engine DLL."/>
+    <Error Condition="!Exists('..\..\Libraries\SadrScaleSDK.dll')" Text="Missing approved SadrScaleSDK.dll."/>
     <Error Condition="!Exists('..\..\Libraries\SadrCommunicationDiagnostics.dll')" Text="Missing approved SADR diagnostics DLL."/>
     <Exec Command="powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\..\..\Build\Verify-Libraries.ps1&quot;"/>
   </Target>
