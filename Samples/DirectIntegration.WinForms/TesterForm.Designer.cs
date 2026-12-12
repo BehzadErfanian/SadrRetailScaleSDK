@@ -61,6 +61,8 @@ namespace SadrRetailScaleSDK.Direct
         private Label newPasswordLabel;
         private TextBox newPassword;
         private Button passwordButton;
+        private TabPage readbackPage;
+        private TextBox readback;
         private TabPage salesPage;
         private Label salesHint;
         private TableLayoutPanel salesLayout;
@@ -140,6 +142,8 @@ namespace SadrRetailScaleSDK.Direct
             this.newPasswordLabel = new Label();
             this.newPassword = new TextBox();
             this.passwordButton = new Button();
+            this.readbackPage = new TabPage();
+            this.readback = new TextBox();
             this.salesPage = new TabPage();
             this.salesHint = new Label();
             this.salesLayout = new TableLayoutPanel();
@@ -473,6 +477,17 @@ namespace SadrRetailScaleSDK.Direct
             this.passwordButton.MinimumSize = new Size(95, 30);
             this.passwordButton.Click += new EventHandler(this.passwordButton_Click);
             this.settingsBar.Controls.Add(this.passwordButton);
+            this.readbackPage.Name = "readbackPage";
+            this.readbackPage.Text = "اطلاعات دریافتی";
+            this.readback.Name = "readback";
+            this.readback.Dock = DockStyle.Fill;
+            this.readback.Multiline = true;
+            this.readback.ReadOnly = true;
+            this.readback.WordWrap = false;
+            this.readback.ScrollBars = ScrollBars.Both;
+            this.readback.RightToLeft = RightToLeft.No;
+            this.readbackPage.Controls.Add(this.readback);
+            this.tabs.Controls.Add(this.readbackPage);
             this.salesPage.Name = "salesPage";
             this.salesPage.Text = "فروش آزمایشگاهی";
             this.tabs.Controls.Add(this.salesPage);

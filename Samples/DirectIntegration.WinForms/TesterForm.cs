@@ -99,12 +99,27 @@ namespace SadrRetailScaleSDK.Direct
             candidate.CommandError += (d, e) => WriteLog("Command error [" + Describe(d) + "]: " + e.Message);
             candidate.PlusTransferCompleted += (d, r) => WriteLog("Transfer [" + Describe(d) + "] " + r.OperationName + " / " + r.OperationId + " success=" + r.IsSuccessful + " retries=" + r.RetryCount + " duration=" + r.Duration);
             candidate.TransferProgress += (d, c, value) => WriteLog("Progress [" + Describe(d) + "] " + c + ": " + value);
-            candidate.PluSetReceived += (d, value) => WriteLog("PLU data received [" + Describe(d) + "]; records=" + (d.PLU_SET == null ? 0 : d.PLU_SET.Count));
+            candidate.PluSetReceived += (d, value) =>
+            {
+                var data = d.PLU_SET == null ? new string[0] : d.PLU_SET.Select(x => string.Join(";", new[] {
+                    x.ID.ToString(CultureInfo.InvariantCulture), x.Barcode, x.Name, x.Price.ToString(CultureInfo.InvariantCulture), x.Plu_Type.ToString(),
+                    x.VirtualCode, x.DiscountPercent.ToString(CultureInfo.InvariantCulture), x.TaxPercent.ToString(CultureInfo.InvariantCulture)
+                })).ToArray();
+                ShowReadback(d, "PLU — ID;Barcode;Name;Price;Type;VirtualCode;Discount;Tax", data);
+            };
             candidate.PluSetWriteConfirmed += d => WriteLog("PLU write confirmed: " + Describe(d));
             candidate.PluUpdateConfirmed += d => WriteLog("PLU update confirmed: " + Describe(d));
-            candidate.HotkeyMappingsReceived += (d, mappings) => WriteLog("Hotkey read [" + Describe(d) + "]: " + mappings.Count);
+            candidate.HotkeyMappingsReceived += (d, mappings) => ShowReadback(d, "Hotkeys — KeyNumber;PluNumber",
+                mappings.Select(x => x.KeyNumber + ";" + x.PluNumber).ToArray());
             candidate.HotkeyMappingsWriteConfirmed += d => WriteLog("Hotkey write confirmed: " + Describe(d));
-            candidate.ParametersReceived += (d, value) => WriteLog("Parameters received: " + Describe(d));
+            candidate.ParametersReceived += (d, value) =>
+            {
+                // Do not display or export authentication values. Show parameter identifiers;
+                // the sample demonstrates accessing readback on the device instance.
+                var data = d.Parameteres == null ? new string[0] : d.Parameteres.Select(x =>
+                    ((int)x.Key).ToString(CultureInfo.InvariantCulture) + " | " + x.Key).ToArray();
+                ShowReadback(d, "Parameters — number and key (values hidden)", data);
+            };
             candidate.ParametersWriteConfirmed += d => WriteLog("Parameters write confirmed: " + Describe(d));
             candidate.ManualDeviceMessageConfirmed += d => WriteLog("Message confirmed: " + Describe(d));
             candidate.ManualDeviceMessageRejected += d => WriteLog("Message rejected: " + Describe(d));
@@ -113,7 +128,7 @@ namespace SadrRetailScaleSDK.Direct
             candidate.SalesMode = salesMode.SelectedIndex == 1 ? SalesReceiveMode.NoAck : SalesReceiveMode.AutomaticAck;
             candidate.CompleteInvoiceReceived += OnCompleteInvoiceReceived;
             try {
-                    candidate.Open();
+                candidate.Open();
                 server = candidate;
                 port.Enabled = false;
                 salesMode.Enabled = false;
@@ -132,6 +147,23 @@ namespace SadrRetailScaleSDK.Direct
                 salesMode.Enabled = true;
                 if (!closing) WriteLog("Server stopped.");
             }
+        }
+
+        private void ShowReadback(SibeSadr_Device device, string title, string[] data)
+        {
+            string source = Describe(device);
+            if (closing || IsDisposed || !IsHandleCreated) return;
+            try
+            {
+                BeginInvoke(new Action(() =>
+                {
+                    if (closing || IsDisposed) return;
+                    readback.Text = title + Environment.NewLine + source + Environment.NewLine +
+                        string.Join(Environment.NewLine, data);
+                    WriteLog("Readback [" + source + "]: " + data.Length);
+                }));
+            }
+            catch (InvalidOperationException) { }
         }
 
         private void OnCompleteInvoiceReceived(SibeSadr_Device device, Invoice invoice)
@@ -170,9 +202,10 @@ namespace SadrRetailScaleSDK.Direct
             text.AppendLine("Device: " + row.DeviceId + " | Barcode: " + invoice.Factor_Barcode);
             text.AppendLine("Receipt number: " + invoice.Factor_Number + " | Type: " + invoice.InvoiceType);
             text.AppendLine("Model: " + invoice.ScaleModel + " | Date: " + invoice.Date + " | Seller: " + invoice.SellerName);
-            text.AppendLine("Total: " + invoice.TotalPrice + " | Items: " + invoice.Records.Count);
+            text.AppendLine("Total: " + invoice.TotalPrice + " | Items: " + invoice.Records.Count + " | Weight: " + invoice.TotalWeight + " | Manual discount: " + invoice.ManualDiscount);
+            text.AppendLine("PLU | Name | Weight | Quantity | UnitPrice | Total | Tax | Discount | Barcode | ItemCode");
             foreach (var item in invoice.Records)
-                text.AppendLine(item.PLU_ID + " | " + item.Name + " | " + item.Weight + " | " + item.Quantity + " | " + item.UnitPrice + " | " + item.TotalPrice);
+                text.AppendLine(item.PLU_ID + " | " + item.Name + " | " + item.Weight + " | " + item.Quantity + " | " + item.UnitPrice + " | " + item.TotalPrice + " | " + item.Tax + " | " + item.ItemDiscount + " | " + item.Barcode + " | " + item.ItemCode);
             saleDetails.Text = text.ToString();
         }
 
@@ -229,7 +262,7 @@ namespace SadrRetailScaleSDK.Direct
                 PLUType kind;
                 if (p.Length != 5 || !Enum.TryParse(p[4].Trim(), true, out kind) || !Enum.IsDefined(typeof(PLUType), kind))
                     throw new FormatException("فرمت کالا نامعتبر است: " + line);
-                list.Add(new PLU { ID = UInt(p[0]), Barcode = p[1].Trim(), Name = p[2], Price = UInt(p[3]), Plu_Type = kind });
+                list.Add(new PLU { ID = UInt(p[0]), Barcode = p[1].Trim(), VirtualCode = p[1].Trim(), Name = p[2], Price = UInt(p[3]), Plu_Type = kind });
             }
             if (list.Count == 0 || list.Any(x => x.ID == 0 || string.IsNullOrWhiteSpace(x.Barcode) || string.IsNullOrWhiteSpace(x.Name)) ||
                 list.Select(x => x.ID).Distinct().Count() != list.Count || list.Select(x => x.Barcode).Distinct().Count() != list.Count)

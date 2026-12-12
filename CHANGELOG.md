@@ -11,3 +11,5 @@
 - Added Designer-based lab sales inbox browser and durable consumer-save example. Requires a new protected engine candidate; no verified binary or production release yet.
 
 - Replaced the experimental durable inbox with a simple configurable sales ACK mode and complete invoice events. Removed file storage and consumer-confirmation APIs from the sample.
+
+- Prepared the direct integration candidate for local Windows testing: protected binary smoke mode, readback tab, full invoice detail and integration checklist.
