@@ -547,7 +547,7 @@ namespace SadrRetailScaleSDK.Direct
             this.saleTotal.ReadOnly = false;
             this.saleTotal.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleCenter;
             this.pendingSales.Columns.Add(this.saleTotal);
-            this.pendingSales.SelectionChanged += new EventHandler(this.pendingSales_SelectionChanged);
+            this.pendingSales.CurrentCellChanged += new EventHandler(this.pendingSales_CurrentCellChanged);
             this.saleSummary.Name = "saleSummary";
             this.saleSummary.Text = "یک فاکتور را انتخاب کنید.";
             this.saleSummary.AutoSize = true;

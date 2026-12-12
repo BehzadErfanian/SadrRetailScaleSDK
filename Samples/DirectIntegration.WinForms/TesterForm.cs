@@ -56,6 +56,25 @@ namespace SadrRetailScaleSDK.Direct
                     product.Plu_Type == PLUType.Weight ? "وزنی" : "تعدادی");
         }
 
+        // Exercise the exact editable grid -> public PLU mapping without sending anything.
+        internal void VerifySampleGrid()
+        {
+            LoadSampleProducts();
+            var expected = SampleProducts.Create();
+            var actual = ParseProducts();
+            if (actual.Count != expected.Count ||
+                actual.Where((item, i) => item.ID != expected[i].ID ||
+                    item.Barcode != expected[i].Barcode || item.VirtualCode != expected[i].VirtualCode ||
+                    item.Name != expected[i].Name || item.Price != expected[i].Price ||
+                    item.Plu_Type != expected[i].Plu_Type).Any())
+                throw new InvalidOperationException("Sample product grid mapping failed.");
+            LoadSampleKeys();
+            var mappings = ParseKeys();
+            HotkeyMapping.ValidateFull(mappings);
+            if (mappings.Any(m => m.PluNumber != (m.KeyNumber <= 6 ? m.KeyNumber : 0u)))
+                throw new InvalidOperationException("Sample hotkey mapping failed.");
+        }
+
         private void LoadSampleKeys()
         {
             keys.Rows.Clear();
@@ -243,7 +262,7 @@ namespace SadrRetailScaleSDK.Direct
             salesCount.Text = "فاکتورهای نمایشی: 0";
         }
 
-        private void pendingSales_SelectionChanged(object sender, EventArgs e) => ShowSelectedSale();
+        private void pendingSales_CurrentCellChanged(object sender, EventArgs e) => ShowSelectedSale();
 
         private void ShowSelectedSale()
         {

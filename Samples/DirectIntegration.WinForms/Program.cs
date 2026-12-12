@@ -20,6 +20,7 @@ namespace SadrRetailScaleSDK.Direct
                     using (var form = new TesterForm())
                     {
                         if (form.Controls.Count == 0) throw new InvalidOperationException("Form initialization failed.");
+                        form.VerifySampleGrid();
                     }
                     var samples = SampleProducts.Create();
                     if (samples.Count(p => p.Plu_Type == PLUType.Weight) != 3 ||
@@ -41,7 +42,7 @@ namespace SadrRetailScaleSDK.Direct
                     var assembly = typeof(SibeSadr_Server).Assembly;
                     if (assembly.GetReferencedAssemblies().Any(r => r.Name == "SadrScales.Runtime" || r.Name == "SadrSQLConnection" || r.Name == "SadrLabelScale"))
                         throw new InvalidOperationException("Unexpected application or scale driver dependency.");
-                    File.WriteAllText(args[1], "PASS: Designer initialization, protected public API, listener lifecycle. " + assembly.FullName);
+                    File.WriteAllText(args[1], "PASS: Designer initialization, Persian product grid, 140 hotkey mappings, protected public API, listener lifecycle. " + assembly.FullName);
                     return 0;
                 }
                 catch (Exception ex)
