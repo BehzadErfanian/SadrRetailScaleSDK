@@ -92,7 +92,6 @@ namespace SadrRetailScaleSDK.Direct
         private Button sampleProductsButton;
         private Button sendProductsButton;
         private Button readProductsButton;
-        private Button updateProductsButton;
         private Button replaceProductsButton;
         private DataGridView products;
         private DataGridViewTextBoxColumn productId;
@@ -242,7 +241,6 @@ namespace SadrRetailScaleSDK.Direct
             this.sampleProductsButton = new Button();
             this.sendProductsButton = new Button();
             this.readProductsButton = new Button();
-            this.updateProductsButton = new Button();
             this.replaceProductsButton = new Button();
             this.products = new DataGridView();
             this.productId = new DataGridViewTextBoxColumn();
@@ -872,7 +870,7 @@ namespace SadrRetailScaleSDK.Direct
             this.productLayout.Padding = new Padding(0);
             this.productPage.Controls.Add(this.productLayout);
             this.productHint.Name = "productHint";
-            this.productHint.Text = "کالاهای فارسی آماده تست: ۳ وزنی و ۳ تعدادی. جدول قابل ویرایش است؛ قیمت، مقدار خام PLU.Price است.";
+            this.productHint.Text = "کالاهای فارسی آماده تست: ۳ وزنی و ۳ تعدادی. جدول قابل ویرایش است؛ قیمت، مقدار خام PLU.Price است. فقط PLU ID یکتا است؛ بارکد می‌تواند تکراری باشد.";
             this.productHint.AutoSize = true;
             this.productHint.RightToLeft = RightToLeft.Yes;
             this.productHint.Margin = new Padding(0);
@@ -906,7 +904,7 @@ namespace SadrRetailScaleSDK.Direct
             this.sampleProductsButton.Click += new EventHandler(this.sampleProductsButton_Click);
             this.apiTips.SetToolTip(this.sampleProductsButton, "SampleProducts.Create() — جایگزینی داده‌های جدول، بدون ارسال");
             this.sendProductsButton.Name = "sendProductsButton";
-            this.sendProductsButton.Text = "ارسال کالا";
+            this.sendProductsButton.Text = "ارسال / به‌روزرسانی کالا";
             this.sendProductsButton.AutoSize = true;
             this.sendProductsButton.MinimumSize = new Size(94, 34);
             this.sendProductsButton.Margin = new Padding(4);
@@ -921,7 +919,7 @@ namespace SadrRetailScaleSDK.Direct
             this.sendProductsButton.FlatAppearance.BorderColor = Color.FromArgb(208, 217, 227);
             this.sendProductsButton.FlatAppearance.BorderSize = 0;
             this.sendProductsButton.Click += new EventHandler(this.sendProductsButton_Click);
-            this.apiTips.SetToolTip(this.sendProductsButton, "SendPluSetToDevice(list, false)");
+            this.apiTips.SetToolTip(this.sendProductsButton, "SendPluSetToDevice(list, false) — بر اساس PLU ID");
             this.readProductsButton.Name = "readProductsButton";
             this.readProductsButton.Text = "دریافت کالا";
             this.readProductsButton.AutoSize = true;
@@ -939,23 +937,6 @@ namespace SadrRetailScaleSDK.Direct
             this.readProductsButton.FlatAppearance.BorderSize = 1;
             this.readProductsButton.Click += new EventHandler(this.readProductsButton_Click);
             this.apiTips.SetToolTip(this.readProductsButton, "RequestPluSetFromDevice()");
-            this.updateProductsButton.Name = "updateProductsButton";
-            this.updateProductsButton.Text = "تغییر با بارکد";
-            this.updateProductsButton.AutoSize = true;
-            this.updateProductsButton.MinimumSize = new Size(94, 34);
-            this.updateProductsButton.Margin = new Padding(4);
-            this.updateProductsButton.Padding = new Padding(5, 0, 5, 0);
-            this.updateProductsButton.FlatStyle = FlatStyle.Flat;
-            this.updateProductsButton.UseVisualStyleBackColor = false;
-            this.updateProductsButton.FlatAppearance.MouseOverBackColor = Color.FromArgb(241, 245, 249);
-            this.updateProductsButton.FlatAppearance.MouseDownBackColor = Color.FromArgb(226, 232, 240);
-            this.updateProductsButton.EnabledChanged += new EventHandler(this.Button_EnabledChanged);
-            this.updateProductsButton.BackColor = Color.White;
-            this.updateProductsButton.ForeColor = Color.FromArgb(25, 47, 76);
-            this.updateProductsButton.FlatAppearance.BorderColor = Color.FromArgb(208, 217, 227);
-            this.updateProductsButton.FlatAppearance.BorderSize = 1;
-            this.updateProductsButton.Click += new EventHandler(this.updateProductsButton_Click);
-            this.apiTips.SetToolTip(this.updateProductsButton, "SendPluUpdatesByBarcodeToDevice(list)");
             this.replaceProductsButton.Name = "replaceProductsButton";
             this.replaceProductsButton.Text = "جایگزینی کامل";
             this.replaceProductsButton.AutoSize = true;
@@ -977,7 +958,6 @@ namespace SadrRetailScaleSDK.Direct
             this.productBar.Controls.Add(this.sampleProductsButton);
             this.productBar.Controls.Add(this.sendProductsButton);
             this.productBar.Controls.Add(this.readProductsButton);
-            this.productBar.Controls.Add(this.updateProductsButton);
             this.productBar.Controls.Add(this.replaceProductsButton);
             this.products.Name = "products";
             this.products.Dock = DockStyle.Fill;

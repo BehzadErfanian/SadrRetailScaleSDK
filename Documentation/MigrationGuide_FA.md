@@ -8,7 +8,7 @@
 | DisconnectFromScale | SoftDisconnect |
 | CheckStatus / Connected / Unique_ID | Connected_Devices + رویدادها + ID |
 | SendKeys | ارسال کالا و تخصیص کلید بر اساس مدل |
-| UpdateKeys | SendPluUpdatesByBarcodeToDevice، بررسی معنای جایگزینی |
+| UpdateKeys | SendPluSetToDevice(list, false) بر اساس PLU.ID؛ نگاشت شناسه‌های قدیمی را بررسی کنید |
 | SendMessage | ShowManualDeviceMessage |
 | SendSetting | SendParametersToDevice |
 | SetDateTime | SetDeviceDateTime |

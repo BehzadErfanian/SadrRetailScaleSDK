@@ -117,6 +117,13 @@ namespace SadrRetailScaleSDK.Direct
                     item.Name != expected[i].Name || item.Price != expected[i].Price ||
                     item.Plu_Type != expected[i].Plu_Type).Any())
                 throw new InvalidOperationException("Sample product grid mapping failed.");
+            products.Rows[1].Cells[1].Value = products.Rows[0].Cells[1].Value;
+            var duplicateBarcodes = ParseProducts();
+            if (duplicateBarcodes.Count != expected.Count ||
+                duplicateBarcodes[0].Barcode != duplicateBarcodes[1].Barcode ||
+                duplicateBarcodes[0].ID == duplicateBarcodes[1].ID)
+                throw new InvalidOperationException("Duplicate barcodes must be accepted with distinct PLU IDs.");
+            LoadSampleProducts();
             var tplus = DescribeParameters(true, new[] { new Parameter((ParameterType)4, "غرفه"), new Parameter((ParameterType)43, "1") });
             if (!tplus.Any(x => x.Number == 4 && x.Received && x.Title == "نام غرفه") ||
                 tplus.Any(x => x.Number >= 50 && x.Number <= 71) ||
@@ -151,7 +158,7 @@ namespace SadrRetailScaleSDK.Direct
             port.Enabled = salesMode.Enabled = !running;
             connectButton.Enabled = running;
             disconnectButton.Enabled = connected;
-            sendProductsButton.Enabled = replaceProductsButton.Enabled = updateProductsButton.Enabled = readProductsButton.Enabled = connected;
+            sendProductsButton.Enabled = replaceProductsButton.Enabled = readProductsButton.Enabled = connected;
             readKeysButton.Enabled = sendKeysButton.Enabled = tplus;
             readDeviceInfoButton.Enabled = readParametersButton.Enabled = connected && settingsReadPending == null;
             sendParametersButton.Enabled = connected && settingsDevice == row.Device && settingsReadPending == null && parameterGrid.Rows.Count > 0;
@@ -172,7 +179,6 @@ namespace SadrRetailScaleSDK.Direct
         private void disconnectButton_Click(object sender, EventArgs e) => Run(() => RequireDevice().SoftDisconnect());
         private void sendProductsButton_Click(object sender, EventArgs e) => Run(() => RequireDevice().SendPluSetToDevice(ParseProducts(), false));
         private void replaceProductsButton_Click(object sender, EventArgs e) => Run(() => Confirm("تمام کالاهای قبلی ممکن است حذف شوند.", () => RequireDevice().SendPluSetToDevice(ParseProducts(), true)));
-        private void updateProductsButton_Click(object sender, EventArgs e) => Run(() => RequireDevice().SendPluUpdatesByBarcodeToDevice(ParseProducts()));
         private void readProductsButton_Click(object sender, EventArgs e) => Run(() => RequireDevice().RequestPluSetFromDevice());
         private SibeSadr_Device RequireTPlus()
         {
@@ -707,9 +713,9 @@ namespace SadrRetailScaleSDK.Direct
                     Plu_Type = type == "وزنی" ? PLUType.Weight : PLUType.Quantity
                 });
             }
-            if (list.Count == 0 || list.Any(x => x.ID == 0 || string.IsNullOrWhiteSpace(x.Barcode) || string.IsNullOrWhiteSpace(x.Name)) ||
-                list.Select(x => x.ID).Distinct().Count() != list.Count || list.Select(x => x.Barcode).Distinct().Count() != list.Count)
-                throw new ArgumentException("کالا باید شناسه و بارکد یکتا و نام معتبر داشته باشد.");
+            if (list.Count == 0 || list.Any(x => x.ID == 0 || string.IsNullOrWhiteSpace(x.Name)) ||
+                list.Select(x => x.ID).Distinct().Count() != list.Count)
+                throw new ArgumentException("کالا باید PLU ID یکتا و غیرصفر و نام معتبر داشته باشد.");
             return list;
         }
 

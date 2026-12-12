@@ -15,3 +15,5 @@
 - Prepared the direct integration candidate for local Windows testing: protected binary smoke mode, readback tab, full invoice detail and integration checklist.
 
 - حذف عملیات ریست مستقل شماره فاکتور از نمونه و راهنما؛ موتور جدید این فراخوانی را رد می‌کند.
+
+- حذف به‌روزرسانی بر اساس بارکد؛ پذیرش بارکد تکراری با PLU ID یکتا در نمونه.

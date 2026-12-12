@@ -10,7 +10,7 @@
 | وضعیت | Connected_Devices، DeviceDisconnected، DeviceVerified، HeartbeatConfirmed |
 | شناسه | SibeSadr_Device.ID |
 | کالا | SendPluSetToDevice(List<PLU>, bool)، RequestPluSetFromDevice |
-| تغییر کالا | SendPluUpdatesByBarcodeToDevice |
+| تغییر کالا | SendPluSetToDevice(list, false) بر اساس PLU.ID |
 | کلید T-PLUS | SendHotkeyMappingsToDevice، RequestHotkeyMappingsFromDevice |
 | تنظیمات | SendParametersToDevice، RequestParametersFromDevice |
 | ساعت | SetDeviceDateTime |
@@ -23,4 +23,4 @@
 
 فضای نام SibeSadr است. برای هر میزبان یک سرور و برای هر ترازو یک session استفاده شود؛ از دستکاری Socket، Thread، صف داخلی و جزئیات پروتکل اجتناب کنید. رویدادها ممکن است روی Thread شبکه اجرا شوند؛ UI باید با BeginInvoke به‌روزرسانی شود.
 
-در ارسال PLU، ID حافظه و Barcode شناسه تجاری جداگانه هستند. واحد پول، محدودیت فیلدها و رفتار به‌روزرسانی باید با مدل و Firmware آزموده شوند. برای T-PLUS، ارسال کامل کلیدها شامل ۱۴۰ ردیف است و PluNumber=0 یعنی بدون تخصیص. قرارداد کلید PLUS قدیمی جداگانه باید آزموده شود. در نمونه فعلی عملیات مخرب با تأیید کاربر اجرا می‌شود.
+در ارسال PLU، فقط ID حافظه شناسه یکتا است؛ Barcode می‌تواند تکراری یا خالی باشد. متد قدیمی `SendPluUpdatesByBarcodeToDevice` غیرفعال است. واحد پول، محدودیت فیلدها و رفتار به‌روزرسانی باید با مدل و Firmware آزموده شوند. برای T-PLUS، ارسال کامل کلیدها شامل ۱۴۰ ردیف است و PluNumber=0 یعنی بدون تخصیص. قرارداد کلید PLUS قدیمی جداگانه باید آزموده شود. در نمونه فعلی عملیات مخرب با تأیید کاربر اجرا می‌شود.
