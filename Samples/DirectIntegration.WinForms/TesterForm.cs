@@ -61,6 +61,7 @@ namespace SadrRetailScaleSDK.Direct
             LoadSampleProducts();
             LoadSampleKeys();
             salesMode.SelectedIndex = 0;
+            connectionMode.SelectedIndex = 0;
             UpdateConnectionState();
             refresh.Start();
         }
@@ -153,8 +154,8 @@ namespace SadrRetailScaleSDK.Direct
             bool tplus = connected && string.Equals(row.Device.ProtocolProfile.Model, "T-PLUS", StringComparison.OrdinalIgnoreCase);
             startButton.Enabled = !running;
             stopButton.Enabled = running;
-            port.Enabled = salesMode.Enabled = !running;
-            connectButton.Enabled = running;
+            port.Enabled = salesMode.Enabled = connectionMode.Enabled = !running;
+            connectButton.Enabled = running && server.ConnectionMode == PlusConnectionMode.Manual;
             disconnectButton.Enabled = connected;
             sendProductsButton.Enabled = replaceProductsButton.Enabled = readProductsButton.Enabled = connected;
             readKeysButton.Enabled = sendKeysButton.Enabled = tplus;
@@ -386,8 +387,15 @@ namespace SadrRetailScaleSDK.Direct
         private void StartServer()
         {
             if (server != null) return;
-            var candidate = new SibeSadr_Server { Port = (int)port.Value };
-            candidate.DeviceConnected += d => WriteLog("Connected/authenticated: " + Describe(d));
+            var candidate = new SibeSadr_Server
+            {
+                Port = (int)port.Value,
+                ConnectionMode = connectionMode.SelectedIndex == 1 ? PlusConnectionMode.Manual : PlusConnectionMode.Automatic
+            };
+            candidate.TransportAccepted += d => WriteLog("TCP accepted: " + d.ClientIP +
+                (candidate.ConnectionMode == PlusConnectionMode.Manual ? " | منتظر درخواست اتصال دستی" : " | اتصال خودکار"));
+            candidate.DeviceConnected += d => WriteLog("Connected/authenticated: " + Describe(d) +
+                " | " + DisplayTime(d.AuthenticatedAt));
             candidate.DeviceDisconnected += d =>
             {
                 WriteLog("Disconnected: " + Describe(d));
@@ -431,11 +439,11 @@ namespace SadrRetailScaleSDK.Direct
                 candidate.Open();
                 server = candidate;
                 port.Enabled = false;
-                salesMode.Enabled = false;
+                salesMode.Enabled = connectionMode.Enabled = false;
                 UpdateConnectionState();
                 WriteLog("سرور فعال شد | پورت " + port.Value + " | DLL " + server.Version);
             }
-            catch { candidate.Dispose(); server = null; port.Enabled = salesMode.Enabled = true; throw; }
+            catch { candidate.Dispose(); server = null; port.Enabled = salesMode.Enabled = connectionMode.Enabled = true; throw; }
         }
 
         private void ClearPendingParameterRead(SibeSadr_Device device)
@@ -464,7 +472,7 @@ namespace SadrRetailScaleSDK.Direct
                 refreshingDevices = true;
                 try { devices.Rows.Clear(); } finally { refreshingDevices = false; }
                 port.Enabled = true;
-                salesMode.Enabled = true;
+                salesMode.Enabled = connectionMode.Enabled = true;
                 UpdateConnectionState();
                 if (!closing) WriteLog("سرور متوقف شد.");
             }
@@ -550,6 +558,7 @@ namespace SadrRetailScaleSDK.Direct
         private void RequestConnection()
         {
             if (server == null) throw new InvalidOperationException("ابتدا سرور را باز کنید.");
+            if (server.ConnectionMode != PlusConnectionMode.Manual) return;
             IPAddress address;
             if (!IPAddress.TryParse(ip.Text.Trim(), out address)) throw new ArgumentException("IP نامعتبر است.");
             // The scale must first establish its TCP transport to the listener.
