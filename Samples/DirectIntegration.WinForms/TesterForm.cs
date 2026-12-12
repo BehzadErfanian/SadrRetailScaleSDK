@@ -6,6 +6,7 @@ using System.Linq;
 using System.Net;
 using System.Windows.Forms;
 using SibeSadr;
+using SadrCommunicationDiagnostics;
 
 namespace SadrRetailScaleSDK.Direct
 {
@@ -37,6 +38,7 @@ namespace SadrRetailScaleSDK.Direct
         {
             closing = true;
             refresh.Stop();
+            try { if (CommunicationDiagnostics.FileCaptureEnabled) CommunicationDiagnostics.StopFileCapture(); } catch (Exception ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
             try { StopServer(); } catch (Exception ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
         }
 
@@ -51,6 +53,8 @@ namespace SadrRetailScaleSDK.Direct
         private void devices_SelectedIndexChanged(object sender, EventArgs e)
         {
             var selected = devices.SelectedItem as DeviceRow;
+            if (settingsReadPending != null && (selected == null || settingsReadPending != selected.Device))
+                settingsReadPending = null;
             if (settingsDevice != (selected == null ? null : selected.Device))
             {
                 settingsDevice = null;
@@ -267,7 +271,8 @@ namespace SadrRetailScaleSDK.Direct
                 BeginInvoke(new Action(() =>
                 {
                     if (closing || IsDisposed) return;
-                    if (ReferenceEquals(settingsReadPending, device)) settingsReadPending = null;
+                    if (!ReferenceEquals(settingsReadPending, device)) return;
+                    settingsReadPending = null;
                     var selected = devices.SelectedItem as DeviceRow;
                     if (selected == null || !ReferenceEquals(selected.Device, device)) { UpdateConnectionState(); return; }
                     parameterGrid.Rows.Clear();
@@ -309,7 +314,31 @@ namespace SadrRetailScaleSDK.Direct
             try { RequireDevice().ChangeDeviceUserPassword(oldPassword.Text, newPassword.Text, (UserType)user.SelectedItem); }
             finally { oldPassword.Clear(); newPassword.Clear(); }
         }));
-        private void refresh_Tick(object sender, EventArgs e) => Run(RefreshDevices);
+        private void refresh_Tick(object sender, EventArgs e) => Run(() =>
+        {
+            RefreshDevices();
+            CommunicationDiagnostics.PerformMaintenance();
+            captureButton.Text = CommunicationDiagnostics.FileCaptureEnabled ? "توقف ضبط" : "ضبط ارتباط (TCP)";
+        });
+        private void captureButton_Click(object sender, EventArgs e) => Run(() =>
+        {
+            if (CommunicationDiagnostics.FileCaptureEnabled)
+            {
+                CommunicationDiagnostics.StopFileCapture();
+                WriteLog("Capture saved: " + CommunicationDiagnostics.LastCaptureFilePath);
+                captureButton.Text = "ضبط ارتباط (TCP)";
+                return;
+            }
+            Confirm("فایل تشخیصی شامل داده خام ارتباط است. فقط روی ترازوی آزمایشی ضبط کنید و هنگام ضبط رمز یا اطلاعات واقعی ارسال نکنید.", () =>
+            {
+                string folder = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "SadrRetailScaleSDK", "Capture");
+                CommunicationDiagnostics.StartTimedFileCapture(folder, true, TimeSpan.FromMinutes(5));
+                captureButton.Text = "توقف ضبط";
+                WriteLog("Capture started: " + folder);
+            });
+        });
+
         private void clearLogButton_Click(object sender, EventArgs e) => log.Clear();
         private void exportLogButton_Click(object sender, EventArgs e) => Run(() =>
         {
@@ -450,7 +479,7 @@ namespace SadrRetailScaleSDK.Direct
                     // Show raw decoded text, never silently substitute catalog names.
                     foreach (var item in row.Invoice.Records)
                     {
-                        if (item.Name != null && item.Name.Contains("0"))
+                        if (CommunicationDiagnostics.FileCaptureEnabled && item.Name != null && item.Name.Contains("0"))
                             WriteLog("Sale name diagnostic | PLU " + item.PLU_ID + " | " + item.Name +
                                 " | Unicode: " + string.Join(" ", item.Name.Select(c => ((int)c).ToString("X4"))) +
                                 " | Firmware: " + device.Name);
