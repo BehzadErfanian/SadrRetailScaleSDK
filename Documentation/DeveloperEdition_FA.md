@@ -50,16 +50,33 @@ var result = await manager.ConnectAsync(address, cancellationToken);
 | پیام | ShowMessageAsync |
 | کاربران | ReadUserAsync, WriteUserAsync, SetUsernameAsync, ChangePasswordAsync |
 | فروش | InvoiceReceived, AutomaticSalesAck |
-| وضعیت | ConnectionStateChanged |
+| وضعیت | ConnectionStateChanged, DroppedConnectionNotifications |
+| ایمنی رویداد | DroppedInvoiceNotifications, EventHandlerFailures |
 | لاگ | ErrorLogEnabled, ErrorLogCompactMode, LogFolder |
 | مشخصات | Version, NetworkProfile, Port |
 
 تمام عملیات دارای ScaleOperationResult هستند؛ Busy و NotReady بلافاصله برمی‌گردند و عملیات جدیدی برای بعد صف نمی‌شود. موفقیت انتقال به تأیید معتبر ترازو وابسته است. Data برای دریافت کالا/کلید/تنظیمات/کاربر به ترتیب List<PLU>، List<HotkeyMapping>، List<Parameter>، DeviceUser است. تغییر رمز فعلاً ResponseReceived می‌دهد تا معنی پاسخ سخت‌افزار تأیید شود. نتیجه PartialSuccess در ارسال ترکیبی به معنی موفقیت مرحله کالا و شکست کلید است.
 
-InvoiceReceived فاکتور کامل و هویت نشست مبدأ را ارائه می‌کند. ذخیره‌سازی و جلوگیری از ثبت تکراری فروش وظیفه مصرف‌کننده است؛ AutomaticSalesAck پیش‌فرض true است و ACK به معنی ثبت تجاری مصرف‌کننده نیست. رویدادها ممکن است روی Thread ارتباطی باشند؛ UI را با BeginInvoke تغییر دهید و Handler طولانی یا مسدودکننده ننویسید.
+InvoiceReceived فاکتور کامل و هویت نشست مبدأ را ارائه می‌کند. ذخیره‌سازی و جلوگیری از ثبت تکراری فروش وظیفه مصرف‌کننده است؛ AutomaticSalesAck پیش‌فرض true است و ACK به معنی ثبت تجاری مصرف‌کننده نیست. false فقط بدون ACK (آزمون تکرار فروش) است. ApplicationManaged در نسخه داخلی باقی مانده و در API عمومی وجود ندارد.
+
+## ایمنی Thread و Event
+
+دو Worker پس‌زمینه مستقل در هر Manager برای اعلان وضعیت و فروش ایجاد می‌شوند؛ Handler خارجی روی Thread شبکه/پروتکل اجرا نمی‌شود. Handlerها در هر کانال به ترتیب اجرا می‌شوند و خطای یکی مانع اجرای Handler بعدی نیست. برای هر فاکتور نسخه مستقل داده به هر Handler داده می‌شود. Handler طولانی همچنان می‌تواند کانال خودش را معطل کند، نه Thread ارتباطی یا کانال دیگر. UI باید با BeginInvoke یا صف کوتاه و محدود به Thread رابط منتقل شود؛ از Invoke همگام، Wait/Result روی UI یا عملیات طولانی در Handler اجتناب کنید.
+
+صف وضعیت 4096 و صف فاکتور 8192 اعلان ظرفیت دارد. در سرریز وضعیت قدیمی حذف می‌شود؛ وضعیت جاری را از GetConnectionState بخوانید. در سرریز فروش، اعلان جدید پذیرفته نمی‌شود تا شبکه و RAM مختل نشوند؛ DroppedInvoiceNotifications افزایش می‌یابد. این شمارنده، DroppedConnectionNotifications و EventHandlerFailures تجمعی‌اند و باید مانیتور شوند. در حالت ACK خودکار ممکن است اعلان حذف‌شده قبلاً ACK شده باشد؛ این نسخه صف دائمی یا تضمین تحویل تجاری ندارد. افزایش شمارنده فروش یک خطای عملیاتی مهم است و باید گزارش و تطبیق فروش انجام شود. Handler سریع، ذخیره‌سازی مطمئن در مصرف‌کننده و تست ظرفیت قبل از بهره‌برداری ضروری است.
+
+Close اعلان‌های منتظر را حذف و شمارنده‌ها را افزایش می‌دهد؛ Dispose کارگران بیکار را متوقف می‌کند و هرگز منتظر Handler مسدودشده نمی‌ماند. کد خارجی که قبلاً اجرا شده به زور متوقف نمی‌شود. Close/Open روی همان Manager کارگر اضافی ایجاد نمی‌کند. در پایان استفاده Dispose کنید. تضمین توقف یا مهار کد دلخواهی که در Process مصرف‌کننده اجرا می‌شود ممکن نیست.
 
 تنظیمات لاگ در سطح Process هستند. خاموش کردن ErrorLogEnabled رفتار ارتباط را تغییر نمی‌دهد. فایل‌های لاگ قبل از ارسال برای پشتیبانی از نظر داده حساس بررسی شوند.
 
 ## وضعیت پذیرش
 
-این قرارداد کاندید توسعه است. Build و Smoke خروجی واقعی، آزمون سخت‌افزاری و بار، و انتقال برنامه تست WinForms موجود به Developer Edition باید انجام شوند. نمونه DirectIntegration.WinForms قدیمی فقط نمونه آزمایشگاهی Internal است و جزء API یا بسته نهایی Developer نیست. پروژه اختصاصی آدریان از SadrScaleManager استفاده خواهد کرد.
+این قرارداد کاندید توسعه است. نمونه DirectIntegration.WinForms به API عمومی منتقل شده است. Build و Smoke واقعی خروجی محافظت‌شده و آزمون سخت‌افزاری و بار هنوز باید انجام شوند. پروژه اختصاصی آدریان بعد از پذیرش همین SDK از SadrScaleManager استفاده خواهد کرد.
+
+## ساخت برنامه تست روی Windows
+
+۱. در ریپوی خصوصی SadrScales شاخه feature/retail-sdk-sales را دریافت کنید و از ریشه پروژه اجرا کنید: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Build\Build-ScaleEditions.ps1`. پوشه Developer در artifacts/ScaleEditions حاوی دو DLL محافظت‌شده و SHA256SUMS.txt خواهد بود.
+
+۲. در ریشه این ریپو شاخه develop را دریافت کنید. `Build\Stage-Libraries.ps1` را با ProtectedDirectory و ProtectedHashManifest خروجی مرحله اول اجرا کنید، سپس `Build\Build.ps1` را اجرا کنید. گزارش Smoke در artifacts/DeveloperSmoke.txt و فایل برنامه در Samples/DirectIntegration.WinForms/bin/Release/SadrRetailScaleTester.exe است.
+
+۳. IP و پورت سرور را در ترازو تنظیم کنید، در برنامه Open کنید، IP ترازو را وارد کنید و ConnectAsync بزنید. تلاش اولیه و لغو آن قابل کنترل‌اند. پس از اولین اتصال بازیابی خودکار است. برای آزمایش تداخل از دکمه خواندن دوباره هم‌زمان استفاده کنید. درخواست دوم باید Busy یا نتیجه معتبر در صورت پایان درخواست اول باشد. برای آزمون حذف کالا و تغییر شبکه فقط روی دستگاه آزمایشگاهی اقدام کنید.
