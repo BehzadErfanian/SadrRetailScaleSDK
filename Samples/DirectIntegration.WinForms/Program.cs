@@ -35,6 +35,9 @@ namespace SadrRetailScaleSDK.Direct
                     {
                         if (server.SalesMode != SalesReceiveMode.ApplicationManaged) throw new InvalidOperationException("Runtime default changed.");
                         if (server.ConnectionMode != PlusConnectionMode.Automatic) throw new InvalidOperationException("Runtime connection default changed.");
+                        if (server.NetworkProfile != ScaleNetworkProfile.Standard) throw new InvalidOperationException("Runtime network profile default changed.");
+                        server.NetworkProfile = ScaleNetworkProfile.HighDensity;
+                        if (server.NetworkProfile != ScaleNetworkProfile.HighDensity) throw new InvalidOperationException("Network profile selection failed.");
                         server.ConnectionMode = PlusConnectionMode.Manual;
                         server.TransportAccepted += device => { };
                         server.SalesMode = SalesReceiveMode.AutomaticAck;
@@ -44,6 +47,7 @@ namespace SadrRetailScaleSDK.Direct
                         server.Close();
                         server.SalesMode = SalesReceiveMode.NoAck;
                         server.ConnectionMode = PlusConnectionMode.Automatic;
+                        server.NetworkProfile = ScaleNetworkProfile.Standard;
                     }
                     var assembly = typeof(SibeSadr_Server).Assembly;
                     if (assembly.GetReferencedAssemblies().Any(r => r.Name == "SadrScales.Runtime" || r.Name == "SadrSQLConnection" || r.Name == "SadrLabelScale"))
