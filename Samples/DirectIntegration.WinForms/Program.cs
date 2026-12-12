@@ -21,6 +21,13 @@ namespace SadrRetailScaleSDK.Direct
                     {
                         if (form.Controls.Count == 0) throw new InvalidOperationException("Form initialization failed.");
                     }
+                    var samples = SampleProducts.Create();
+                    if (samples.Count(p => p.Plu_Type == PLUType.Weight) != 3 ||
+                        samples.Count(p => p.Plu_Type == PLUType.Quantity) != 3 ||
+                        samples.Select(p => p.ID).Distinct().Count() != 6 ||
+                        samples.Select(p => p.Barcode).Distinct().Count() != 6 ||
+                        samples.Any(p => !p.Name.Any(c => c >= '\u0600' && c <= '\u06ff') || p.Price == 0))
+                        throw new InvalidOperationException("Persian test product fixtures are invalid.");
                     using (var server = new SibeSadr_Server { Port = 0 })
                     {
                         if (server.SalesMode != SalesReceiveMode.ApplicationManaged) throw new InvalidOperationException("Runtime default changed.");

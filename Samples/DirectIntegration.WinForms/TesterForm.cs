@@ -24,9 +24,10 @@ namespace SadrRetailScaleSDK.Direct
         private void TesterForm_Load(object sender, EventArgs e)
         {
             user.DataSource = Enum.GetValues(typeof(UserType));
-            if (string.IsNullOrEmpty(keys.Text))
-                keys.Text = string.Join(Environment.NewLine, Enumerable.Range(1, 140).Select(i => i + ";" + (i == 1 ? "1" : "0")));
+            LoadSampleProducts();
+            LoadSampleKeys();
             salesMode.SelectedIndex = 0;
+            UpdateConnectionState();
             refresh.Start();
         }
 
@@ -40,7 +41,45 @@ namespace SadrRetailScaleSDK.Direct
         private void Run(Action action)
         {
             try { action(); }
-            catch (Exception ex) { WriteLog("ERROR: " + ex.Message); }
+            catch (Exception ex) { WriteLog("خطا: " + ex.Message); }
+        }
+
+        private void sampleProductsButton_Click(object sender, EventArgs e) => LoadSampleProducts();
+        private void sampleKeysButton_Click(object sender, EventArgs e) => LoadSampleKeys();
+        private void devices_SelectedIndexChanged(object sender, EventArgs e) => UpdateConnectionState();
+
+        private void LoadSampleProducts()
+        {
+            products.Rows.Clear();
+            foreach (var product in SampleProducts.Create())
+                products.Rows.Add(product.ID, product.Barcode, product.Name, product.Price,
+                    product.Plu_Type == PLUType.Weight ? "وزنی" : "تعدادی");
+        }
+
+        private void LoadSampleKeys()
+        {
+            keys.Rows.Clear();
+            // First six keys refer to the six sample PLUs; remaining keys are unassigned.
+            for (int i = 1; i <= 140; i++)
+                keys.Rows.Add(i, i <= 6 ? i : 0);
+        }
+
+        private void UpdateConnectionState()
+        {
+            bool running = server != null;
+            var row = devices.SelectedItem as DeviceRow;
+            bool connected = running && row != null && row.Device.isAuthenticated;
+            bool tplus = connected && string.Equals(row.Device.ProtocolProfile.Model, "T-PLUS", StringComparison.OrdinalIgnoreCase);
+            startButton.Enabled = !running;
+            stopButton.Enabled = running;
+            port.Enabled = salesMode.Enabled = !running;
+            connectButton.Enabled = running;
+            disconnectButton.Enabled = connected;
+            sendProductsButton.Enabled = replaceProductsButton.Enabled = updateProductsButton.Enabled = readProductsButton.Enabled = connected;
+            readKeysButton.Enabled = sendKeysButton.Enabled = tplus;
+            boothButton.Enabled = readParametersButton.Enabled = timeButton.Enabled = messageButton.Enabled = resetButton.Enabled = usernameButton.Enabled = passwordButton.Enabled = connected;
+            serverStatus.Text = running ? "سرور فعال | ترازو: " + devices.Items.Count : "سرور متوقف";
+            serverStatus.ForeColor = running ? Color.FromArgb(21, 118, 78) : Color.FromArgb(100, 116, 139);
         }
 
         private void startButton_Click(object sender, EventArgs e) => Run(StartServer);
@@ -132,7 +171,8 @@ namespace SadrRetailScaleSDK.Direct
                 server = candidate;
                 port.Enabled = false;
                 salesMode.Enabled = false;
-                WriteLog("Server started on port " + port.Value + " / engine " + server.Version);
+                UpdateConnectionState();
+                WriteLog("سرور فعال شد | پورت " + port.Value + " | DLL " + server.Version);
             }
             catch { candidate.Dispose(); server = null; port.Enabled = salesMode.Enabled = true; throw; }
         }
@@ -145,7 +185,8 @@ namespace SadrRetailScaleSDK.Direct
             finally {
                 devices.Items.Clear(); port.Enabled = true;
                 salesMode.Enabled = true;
-                if (!closing) WriteLog("Server stopped.");
+                UpdateConnectionState();
+                if (!closing) WriteLog("سرور متوقف شد.");
             }
         }
 
@@ -158,9 +199,10 @@ namespace SadrRetailScaleSDK.Direct
                 BeginInvoke(new Action(() =>
                 {
                     if (closing || IsDisposed) return;
-                    readback.Text = title + Environment.NewLine + source + Environment.NewLine +
-                        string.Join(Environment.NewLine, data);
-                    WriteLog("Readback [" + source + "]: " + data.Length);
+                    readbackTitle.Text = title + " | " + source + " | تعداد: " + data.Length;
+                    readback.Text = string.Join(Environment.NewLine, data);
+                    WriteLog("اطلاعات دریافتی [" + source + "]: " + data.Length);
+                    tabs.SelectedTab = readbackPage;
                 }));
             }
             catch (InvalidOperationException) { }
@@ -177,11 +219,17 @@ namespace SadrRetailScaleSDK.Direct
                 BeginInvoke(new Action(() =>
                 {
                     if (closing || IsDisposed) return;
-                    bool select = pendingSales.Items.Count == 0;
-                    if (pendingSales.Items.Count >= MaximumDisplayedSales) pendingSales.Items.RemoveAt(0);
-                    pendingSales.Items.Add(row);
-                    if (select) pendingSales.SelectedIndex = 0;
-                    WriteLog("Invoice event: " + row);
+                    bool select = pendingSales.Rows.Count == 0 || (pendingSales.CurrentRow != null && pendingSales.CurrentRow.Index == 0);
+                    if (pendingSales.Rows.Count >= MaximumDisplayedSales)
+                        pendingSales.Rows.RemoveAt(pendingSales.Rows.Count - 1);
+                    pendingSales.Rows.Insert(0, row.DeviceId, row.Invoice.Factor_Barcode,
+                        row.Invoice.InvoiceType == InvoiceType.CancelInvoice ? "مرجوعی" : "فروش",
+                        row.Invoice.Date.ToString("HH:mm:ss"), row.Invoice.Records.Count, row.Invoice.TotalPrice);
+                    pendingSales.Rows[0].Tag = row;
+                    if (select) pendingSales.CurrentCell = pendingSales.Rows[0].Cells[0];
+                    ShowSelectedSale();
+                    salesCount.Text = "فاکتورهای نمایشی: " + pendingSales.Rows.Count;
+                    WriteLog("CompleteInvoiceReceived: " + row);
                 }));
             }
             catch (InvalidOperationException) { }
@@ -189,24 +237,26 @@ namespace SadrRetailScaleSDK.Direct
 
         private void clearSalesButton_Click(object sender, EventArgs e)
         {
-            pendingSales.Items.Clear();
-            saleDetails.Clear();
+            pendingSales.Rows.Clear();
+            saleDetails.Rows.Clear();
+            saleSummary.Text = "یک فاکتور را انتخاب کنید.";
+            salesCount.Text = "فاکتورهای نمایشی: 0";
         }
 
-        private void pendingSales_SelectedIndexChanged(object sender, EventArgs e)
+        private void pendingSales_SelectionChanged(object sender, EventArgs e) => ShowSelectedSale();
+
+        private void ShowSelectedSale()
         {
-            var row = pendingSales.SelectedItem as SaleRow;
-            if (row == null) { saleDetails.Clear(); return; }
+            saleDetails.Rows.Clear();
+            var row = pendingSales.CurrentRow == null ? null : pendingSales.CurrentRow.Tag as SaleRow;
+            if (row == null) { saleSummary.Text = "یک فاکتور را انتخاب کنید."; return; }
             var invoice = row.Invoice;
-            var text = new System.Text.StringBuilder();
-            text.AppendLine("Device: " + row.DeviceId + " | Barcode: " + invoice.Factor_Barcode);
-            text.AppendLine("Receipt number: " + invoice.Factor_Number + " | Type: " + invoice.InvoiceType);
-            text.AppendLine("Model: " + invoice.ScaleModel + " | Date: " + invoice.Date + " | Seller: " + invoice.SellerName);
-            text.AppendLine("Total: " + invoice.TotalPrice + " | Items: " + invoice.Records.Count + " | Weight: " + invoice.TotalWeight + " | Manual discount: " + invoice.ManualDiscount);
-            text.AppendLine("PLU | Name | Weight | Quantity | UnitPrice | Total | Tax | Discount | Barcode | ItemCode");
+            saleSummary.Text = "شماره: " + invoice.Factor_Number + " | مدل: " + invoice.ScaleModel +
+                " | تاریخ: " + invoice.Date + " | فروشنده: " + invoice.SellerName +
+                " | وزن کل: " + invoice.TotalWeight + " | تخفیف کل: " + invoice.ManualDiscount;
             foreach (var item in invoice.Records)
-                text.AppendLine(item.PLU_ID + " | " + item.Name + " | " + item.Weight + " | " + item.Quantity + " | " + item.UnitPrice + " | " + item.TotalPrice + " | " + item.Tax + " | " + item.ItemDiscount + " | " + item.Barcode + " | " + item.ItemCode);
-            saleDetails.Text = text.ToString();
+                saleDetails.Rows.Add(item.PLU_ID, item.Name, item.Weight, item.Quantity, item.UnitPrice,
+                    item.TotalPrice, item.Tax, item.ItemDiscount, item.Barcode, item.ItemCode);
         }
 
         private sealed class SaleRow
@@ -233,7 +283,7 @@ namespace SadrRetailScaleSDK.Direct
             var selected = devices.SelectedItem as DeviceRow;
             var snapshot = server.Connected_Devices;
             if (devices.Items.Count == snapshot.Count &&
-                devices.Items.Cast<DeviceRow>().Select(x => x.Device).SequenceEqual(snapshot)) return;
+                devices.Items.Cast<DeviceRow>().Select(x => x.Device).SequenceEqual(snapshot)) { UpdateConnectionState(); return; }
             devices.BeginUpdate();
             try {
                 devices.Items.Clear();
@@ -243,7 +293,7 @@ namespace SadrRetailScaleSDK.Direct
                         if (ReferenceEquals(((DeviceRow)devices.Items[i]).Device, selected.Device)) devices.SelectedIndex = i;
                 if (devices.SelectedIndex < 0 && devices.Items.Count > 0) devices.SelectedIndex = 0;
             }
-            finally { devices.EndUpdate(); }
+            finally { devices.EndUpdate(); UpdateConnectionState(); }
         }
 
         private SibeSadr_Device RequireDevice()
@@ -256,13 +306,21 @@ namespace SadrRetailScaleSDK.Direct
 
         private List<PLU> ParseProducts()
         {
+            products.EndEdit();
             var list = new List<PLU>();
-            foreach (string line in products.Lines.Where(x => !string.IsNullOrWhiteSpace(x))) {
-                var p = line.Split(';');
-                PLUType kind;
-                if (p.Length != 5 || !Enum.TryParse(p[4].Trim(), true, out kind) || !Enum.IsDefined(typeof(PLUType), kind))
-                    throw new FormatException("فرمت کالا نامعتبر است: " + line);
-                list.Add(new PLU { ID = UInt(p[0]), Barcode = p[1].Trim(), VirtualCode = p[1].Trim(), Name = p[2], Price = UInt(p[3]), Plu_Type = kind });
+            foreach (DataGridViewRow row in products.Rows)
+            {
+                if (row.IsNewRow) continue;
+                var barcode = CellText(row, 1);
+                var name = CellText(row, 2);
+                var type = CellText(row, 4);
+                if (type != "وزنی" && type != "تعدادی")
+                    throw new ArgumentException("نوع کالای ردیف " + (row.Index + 1) + " را انتخاب کنید.");
+                list.Add(new PLU {
+                    ID = UInt(CellText(row, 0)), Barcode = barcode, VirtualCode = barcode,
+                    Name = name, Price = UInt(CellText(row, 3)),
+                    Plu_Type = type == "وزنی" ? PLUType.Weight : PLUType.Quantity
+                });
             }
             if (list.Count == 0 || list.Any(x => x.ID == 0 || string.IsNullOrWhiteSpace(x.Barcode) || string.IsNullOrWhiteSpace(x.Name)) ||
                 list.Select(x => x.ID).Distinct().Count() != list.Count || list.Select(x => x.Barcode).Distinct().Count() != list.Count)
@@ -272,14 +330,27 @@ namespace SadrRetailScaleSDK.Direct
 
         private List<HotkeyMapping> ParseKeys()
         {
-            return keys.Lines.Where(x => !string.IsNullOrWhiteSpace(x)).Select(line => {
-                var parts = line.Split(';');
-                if (parts.Length != 2) throw new FormatException("فرمت کلید نامعتبر است.");
-                return new HotkeyMapping { KeyNumber = UInt(parts[0]), PluNumber = UInt(parts[1]) };
+            keys.EndEdit();
+            return keys.Rows.Cast<DataGridViewRow>().Select(row => new HotkeyMapping {
+                KeyNumber = UInt(CellText(row, 0)), PluNumber = UInt(CellText(row, 1))
             }).ToList();
         }
 
-        private static uint UInt(string value) => uint.Parse(value.Trim(), NumberStyles.None, CultureInfo.InvariantCulture);
+        private static string CellText(DataGridViewRow row, int index) =>
+            Convert.ToString(row.Cells[index].Value, CultureInfo.InvariantCulture).Trim();
+
+        private static uint UInt(string value)
+        {
+            // The Persian UI accepts Persian, Arabic and ASCII digits.
+            string normalized = new string(value.Trim().Select(c =>
+                c >= '۰' && c <= '۹' ? (char)('0' + c - '۰') :
+                c >= '٠' && c <= '٩' ? (char)('0' + c - '٠') : c).ToArray());
+            uint number;
+            if (!uint.TryParse(normalized, NumberStyles.None, CultureInfo.InvariantCulture, out number))
+                throw new FormatException("عدد نامعتبر: " + value);
+            return number;
+        }
+
         private static string Describe(SibeSadr_Device d) => d == null ? "-" : d.ID + " | " + d.Name + " | " + d.ProtocolProfile.Model + " | " + d.ClientIP;
         private void WriteLog(string text)
         {
@@ -291,6 +362,7 @@ namespace SadrRetailScaleSDK.Direct
             }
             if (log.TextLength > 100000) log.Clear();
             log.AppendText(DateTime.Now.ToString("HH:mm:ss.fff") + "  " + text + Environment.NewLine);
+            lastStatus.Text = text;
         }
 
         private sealed class DeviceRow
