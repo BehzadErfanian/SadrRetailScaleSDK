@@ -18,7 +18,7 @@
 | نام و رمز کاربر | SetDeviceUserName، ChangeDeviceUserPassword |
 | شماره فاکتور | ResetDeviceInvoiceNumber (عملیات حساس) |
 | نتیجه انتقال | PlusTransferCompleted، TransferProgress، CommandError |
-| فروش | SaleRecordsReceived (قرارداد داخلی فعلی؛ نمونه پذیرش فروش هنوز آماده نیست) |
+| فروش مستقل آزمایشی | EnableStandaloneSales، StandaloneSalesInbox.ReadPending، ConfirmDelivered (فقط با DLL کاندید محافظت‌شده) |
 | آزادسازی | Dispose |
 
 فضای نام SibeSadr است. برای هر میزبان یک سرور و برای هر ترازو یک session استفاده شود؛ از دستکاری Socket، Thread، صف داخلی و جزئیات پروتکل اجتناب کنید. رویدادها ممکن است روی Thread شبکه اجرا شوند؛ UI باید با BeginInvoke به‌روزرسانی شود.

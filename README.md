@@ -2,7 +2,7 @@
 
 Official integration project for SADR-manufactured **PLUS and T-PLUS** retail scales.
 
-**Status: development preview — not a production release.** The direct WinForms sample is under development; current engine binaries and verified sales acceptance are not included yet.
+**Status: development preview — not a production release.** The direct WinForms sample is under development; a candidate standalone sales API is demonstrated, but approved protected engine binaries and verified sales acceptance are not included yet. A protected candidate build containing EnableStandaloneSales is required.
 
 This SDK is an alternative to installing the SADR scale management application or service. Applications can use the official communication library directly. A legacy compatibility option is planned for existing integrations; direct integration is the recommended path.
 

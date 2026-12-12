@@ -7,3 +7,5 @@
 - Sales acceptance, legacy compatibility implementation, approved engine binaries and hardware verification remain pending.
 
 - Moved the direct test form to standard WinForms Designer partial class and resource file; added log export and a protected-library hash gate. Sales acceptance remains pending.
+
+- Added Designer-based lab sales inbox browser and durable consumer-save example. Requires a new protected engine candidate; no verified binary or production release yet.
