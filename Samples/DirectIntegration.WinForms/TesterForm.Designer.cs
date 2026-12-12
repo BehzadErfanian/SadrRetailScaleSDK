@@ -99,7 +99,7 @@ namespace SadrRetailScaleSDK.Direct
         private DataGridViewTextBoxColumn productName;
         private DataGridViewTextBoxColumn productPrice;
         private DataGridViewComboBoxColumn productType;
-        private DataGridViewTextBoxColumn productVirtualCode;
+        private DataGridViewTextBoxColumn productItemCode;
         private DataGridViewTextBoxColumn productDiscount;
         private DataGridViewTextBoxColumn productTax;
         private DataGridViewTextBoxColumn productShelf;
@@ -255,7 +255,7 @@ namespace SadrRetailScaleSDK.Direct
             this.productName = new DataGridViewTextBoxColumn();
             this.productPrice = new DataGridViewTextBoxColumn();
             this.productType = new DataGridViewComboBoxColumn();
-            this.productVirtualCode = new DataGridViewTextBoxColumn();
+            this.productItemCode = new DataGridViewTextBoxColumn();
             this.productDiscount = new DataGridViewTextBoxColumn();
             this.productTax = new DataGridViewTextBoxColumn();
             this.productShelf = new DataGridViewTextBoxColumn();
@@ -1047,13 +1047,13 @@ namespace SadrRetailScaleSDK.Direct
             this.productType.ReadOnly = false;
             this.productType.Items.AddRange(new object[] { "وزنی", "تعدادی" });
             this.products.Columns.Add(this.productType);
-            this.productVirtualCode.Name = "productVirtualCode";
-            this.productVirtualCode.HeaderText = "کد کالا";
-            this.productVirtualCode.Width = 110;
-            this.productVirtualCode.MinimumWidth = 85;
-            this.productVirtualCode.SortMode = DataGridViewColumnSortMode.NotSortable;
-            this.productVirtualCode.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleCenter;
-            this.products.Columns.Add(this.productVirtualCode);
+            this.productItemCode.Name = "productItemCode";
+            this.productItemCode.HeaderText = "کد کالا";
+            this.productItemCode.Width = 110;
+            this.productItemCode.MinimumWidth = 85;
+            this.productItemCode.SortMode = DataGridViewColumnSortMode.NotSortable;
+            this.productItemCode.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleCenter;
+            this.products.Columns.Add(this.productItemCode);
             this.productDiscount.Name = "productDiscount";
             this.productDiscount.HeaderText = "تخفیف (%)";
             this.productDiscount.Width = 100;
