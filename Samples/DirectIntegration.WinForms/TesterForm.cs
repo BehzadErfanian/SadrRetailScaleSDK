@@ -26,6 +26,36 @@ namespace SadrRetailScaleSDK.Direct
             InitializeComponent();
         }
 
+        // WinForms renders disabled text using system colors, ignoring the
+        // white ForeColor on a dark button. Switch the entire palette instead.
+        private void Button_EnabledChanged(object sender, EventArgs e)
+        {
+            var button = (Button)sender;
+            bool primary = ReferenceEquals(button, readDeviceInfoButton) ||
+                ReferenceEquals(button, sendParametersButton) ||
+                ReferenceEquals(button, startButton) ||
+                ReferenceEquals(button, sendProductsButton) ||
+                ReferenceEquals(button, sendKeysButton);
+            bool danger = ReferenceEquals(button, replaceProductsButton);
+            if (!button.Enabled)
+            {
+                button.BackColor = Color.FromArgb(226, 232, 240);
+                button.ForeColor = Color.FromArgb(71, 85, 105);
+                button.FlatAppearance.BorderColor = Color.FromArgb(208, 217, 227);
+                button.FlatAppearance.MouseOverBackColor = button.BackColor;
+                button.FlatAppearance.MouseDownBackColor = button.BackColor;
+            }
+            else
+            {
+                button.BackColor = primary ? Color.FromArgb(25, 47, 76) : Color.White;
+                button.ForeColor = primary ? Color.White :
+                    danger ? Color.FromArgb(170, 52, 39) : Color.FromArgb(25, 47, 76);
+                button.FlatAppearance.BorderColor = primary ? button.BackColor : Color.FromArgb(208, 217, 227);
+                button.FlatAppearance.MouseOverBackColor = primary ? Color.FromArgb(40, 65, 96) : Color.FromArgb(241, 245, 249);
+                button.FlatAppearance.MouseDownBackColor = primary ? Color.FromArgb(18, 35, 58) : Color.FromArgb(226, 232, 240);
+            }
+        }
+
         private void TesterForm_Load(object sender, EventArgs e)
         {
             user.DataSource = Enum.GetValues(typeof(UserType));
