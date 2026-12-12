@@ -91,6 +91,7 @@ namespace SadrRetailScaleSDK.Direct
         private FlowLayoutPanel productBar;
         private Button sampleProductsButton;
         private Button sendProductsButton;
+        private Button sendProductsAndKeysButton;
         private Button readProductsButton;
         private Button replaceProductsButton;
         private DataGridView products;
@@ -247,6 +248,7 @@ namespace SadrRetailScaleSDK.Direct
             this.productBar = new FlowLayoutPanel();
             this.sampleProductsButton = new Button();
             this.sendProductsButton = new Button();
+            this.sendProductsAndKeysButton = new Button();
             this.readProductsButton = new Button();
             this.replaceProductsButton = new Button();
             this.products = new DataGridView();
@@ -941,6 +943,23 @@ namespace SadrRetailScaleSDK.Direct
             this.sendProductsButton.FlatAppearance.BorderSize = 0;
             this.sendProductsButton.Click += new EventHandler(this.sendProductsButton_Click);
             this.apiTips.SetToolTip(this.sendProductsButton, "SendPluSetToDevice(list, false) — بر اساس PLU ID");
+            this.sendProductsAndKeysButton.Name = "sendProductsAndKeysButton";
+            this.sendProductsAndKeysButton.Text = "ارسال کالا و کلید سریع";
+            this.sendProductsAndKeysButton.AutoSize = true;
+            this.sendProductsAndKeysButton.MinimumSize = new Size(94, 34);
+            this.sendProductsAndKeysButton.Margin = new Padding(4);
+            this.sendProductsAndKeysButton.Padding = new Padding(5, 0, 5, 0);
+            this.sendProductsAndKeysButton.FlatStyle = FlatStyle.Flat;
+            this.sendProductsAndKeysButton.UseVisualStyleBackColor = false;
+            this.sendProductsAndKeysButton.FlatAppearance.MouseOverBackColor = Color.FromArgb(40, 65, 96);
+            this.sendProductsAndKeysButton.FlatAppearance.MouseDownBackColor = Color.FromArgb(18, 35, 58);
+            this.sendProductsAndKeysButton.EnabledChanged += new EventHandler(this.Button_EnabledChanged);
+            this.sendProductsAndKeysButton.BackColor = Color.FromArgb(25, 47, 76);
+            this.sendProductsAndKeysButton.ForeColor = Color.White;
+            this.sendProductsAndKeysButton.FlatAppearance.BorderColor = Color.FromArgb(208, 217, 227);
+            this.sendProductsAndKeysButton.FlatAppearance.BorderSize = 0;
+            this.sendProductsAndKeysButton.Click += new EventHandler(this.sendProductsAndKeysButton_Click);
+            this.apiTips.SetToolTip(this.sendProductsAndKeysButton, "SendPluAndHotkeysToDevice — PLU Confirm then all 140 keys");
             this.readProductsButton.Name = "readProductsButton";
             this.readProductsButton.Text = "دریافت کالا";
             this.readProductsButton.AutoSize = true;
@@ -978,6 +997,7 @@ namespace SadrRetailScaleSDK.Direct
             this.replaceProductsButton.ForeColor = Color.FromArgb(170, 52, 39);
             this.productBar.Controls.Add(this.sampleProductsButton);
             this.productBar.Controls.Add(this.sendProductsButton);
+            this.productBar.Controls.Add(this.sendProductsAndKeysButton);
             this.productBar.Controls.Add(this.readProductsButton);
             this.productBar.Controls.Add(this.replaceProductsButton);
             this.products.Name = "products";
