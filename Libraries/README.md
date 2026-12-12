@@ -2,7 +2,7 @@
 
 Only the protected (obfuscated) production build of the following two assemblies may be used in the SDK:
 
-- SibeSadrServer.SadrGroup.ir.dll
+- SadrScaleSDK.dll
 - SadrCommunicationDiagnostics.dll
 
 Obtain the approved protected pair and its SHA-256 manifest from SADR. Stage the pair using `Build/Stage-Libraries.ps1 -ProtectedDirectory ... -ProtectedHashManifest ...`. The build verifies staged hashes. Hashes detect changes relative to the supplied trusted manifest; they do not independently prove obfuscation or publisher identity. Never create an approval manifest from an arbitrary local build.
