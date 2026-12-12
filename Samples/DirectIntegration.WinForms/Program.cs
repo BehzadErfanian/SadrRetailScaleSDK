@@ -2,8 +2,10 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Windows.Forms;
-using SibeSadr;
-using SadrCommunicationDiagnostics;
+using SadrScaleSDK;
+using System.Net;
+using System.Net.Sockets;
+using System.Threading;
 
 namespace SadrRetailScaleSDK.Direct
 {
@@ -32,32 +34,11 @@ namespace SadrRetailScaleSDK.Direct
                         samples.Select(p => p.ID).Distinct().Count() != 6 ||
                         samples.Any(p => !p.Name.Any(c => c >= '\u0600' && c <= '\u06ff') || p.Price == 0))
                         throw new InvalidOperationException("Persian test product fixtures are invalid.");
-                    using (var server = new SibeSadr_Server { Port = 0 })
-                    {
-                        if (server.SalesMode != SalesReceiveMode.ApplicationManaged) throw new InvalidOperationException("Runtime default changed.");
-                        if (server.ConnectionMode != PlusConnectionMode.Automatic) throw new InvalidOperationException("Runtime connection default changed.");
-                        if (server.NetworkProfile != ScaleNetworkProfile.Standard) throw new InvalidOperationException("Runtime network profile default changed.");
-                        server.ErrorLogEnabled = false;
-                        server.ErrorLogCompactMode = true;
-                        if (server.ErrorLogEnabled || !server.ErrorLogCompactMode)
-                            throw new InvalidOperationException("Diagnostic policy selection failed.");
-                        server.NetworkProfile = ScaleNetworkProfile.HighDensity;
-                        if (server.NetworkProfile != ScaleNetworkProfile.HighDensity) throw new InvalidOperationException("Network profile selection failed.");
-                        server.ConnectionMode = PlusConnectionMode.Manual;
-                        server.TransportAccepted += device => { };
-                        server.SalesMode = SalesReceiveMode.AutomaticAck;
-                        server.CompleteInvoiceReceived += (device, invoice) => { };
-                        server.Open();
-                        if (!server.IsOpen) throw new InvalidOperationException("Listener did not start.");
-                        server.Close();
-                        server.SalesMode = SalesReceiveMode.NoAck;
-                        server.ConnectionMode = PlusConnectionMode.Automatic;
-                        server.NetworkProfile = ScaleNetworkProfile.Standard;
-                    }
-                    var assembly = typeof(SibeSadr_Server).Assembly;
+                    VerifyPublicLifecycle();
+                    var assembly = typeof(SadrScaleManager).Assembly;
                     if (assembly.GetReferencedAssemblies().Any(r => r.Name == "SadrScales.Runtime" || r.Name == "SadrSQLConnection" || r.Name == "SadrLabelScale"))
                         throw new InvalidOperationException("Unexpected application or scale driver dependency.");
-                    File.WriteAllText(args[1], "PASS: Designer initialization, Persian product grid, 140 hotkey mappings, protected public API, listener lifecycle. " + assembly.FullName);
+                    File.WriteAllText(args[1], "PASS: Designer initialization, Persian product grid, 140 hotkey mappings, protected public API, listener lifecycle, offline rejection, duplicate connect, cancellation and isolated callbacks. " + assembly.FullName);
                     return 0;
                 }
                 catch (Exception ex)
@@ -68,9 +49,53 @@ namespace SadrRetailScaleSDK.Direct
             }
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            try { Application.Run(new TesterForm()); }
-            finally { CommunicationDiagnostics.Shutdown(); }
+            Application.Run(new TesterForm());
             return 0;
+        }
+        private static void VerifyPublicLifecycle()
+        {
+            var probe = new TcpListener(IPAddress.Loopback, 0);
+            probe.Start();
+            int port = ((IPEndPoint)probe.LocalEndpoint).Port;
+            probe.Stop();
+            using (var entered = new ManualResetEventSlim())
+            using (var release = new ManualResetEventSlim())
+            using (var completed = new ManualResetEventSlim())
+            using (var cancel = new CancellationTokenSource())
+            using (var manager = new SadrScaleManager { Port = port, NetworkProfile = ScaleNetworkProfile.HighDensity, ErrorLogEnabled = false })
+            {
+                if (!manager.AutomaticSalesAck) throw new InvalidOperationException("Unexpected default sales ACK.");
+                manager.AutomaticSalesAck = false;
+                manager.AutomaticSalesAck = true;
+                manager.ConnectionStateChanged += status => { if (status.State == ScaleConnectionState.Connecting) { entered.Set(); release.Wait(5000); } };
+                manager.ConnectionStateChanged += status => { if (status.State == ScaleConnectionState.Connecting) throw new InvalidOperationException("Intentional smoke callback exception."); };
+                manager.ConnectionStateChanged += status => { if (status.State == ScaleConnectionState.Connecting) completed.Set(); };
+                try
+                {
+                    manager.Open();
+                    if (!manager.IsOpen) throw new InvalidOperationException("Listener did not start.");
+                    var first = manager.ConnectAsync(IPAddress.Loopback, cancel.Token);
+                    if (!entered.Wait(3000)) throw new InvalidOperationException("State callback did not start.");
+                    var duplicate = manager.ConnectAsync(IPAddress.Loopback);
+                    if (!duplicate.IsCompleted || duplicate.Result.State != ScaleConnectionState.Connecting)
+                        throw new InvalidOperationException("Duplicate connection not rejected immediately.");
+                    var offline = manager.ReadProductsAsync(IPAddress.Loopback);
+                    if (!offline.IsCompleted || offline.Result.Status != ScaleOperationStatus.NotReady)
+                        throw new InvalidOperationException("Offline operation not rejected immediately.");
+                    cancel.Cancel();
+                    if (!first.Wait(3000) || first.Result.State != ScaleConnectionState.Cancelled)
+                        throw new InvalidOperationException("Blocked event subscriber interfered with initial connection cancellation.");
+                    release.Set();
+                    if (!completed.Wait(3000) || manager.EventHandlerFailures == 0)
+                        throw new InvalidOperationException("Callback exception escaped or stopped subsequent subscribers.");
+                    manager.Close();
+                    if (manager.IsOpen) throw new InvalidOperationException("Listener did not stop.");
+                    manager.Open();
+                    if (!manager.IsOpen) throw new InvalidOperationException("Listener did not reopen.");
+                    manager.Close();
+                }
+                finally { release.Set(); }
+            }
         }
     }
 }
