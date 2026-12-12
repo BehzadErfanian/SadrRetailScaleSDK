@@ -14,9 +14,10 @@
 | کلید T-PLUS | SendHotkeyMappingsToDevice، RequestHotkeyMappingsFromDevice |
 | تنظیمات | SendParametersToDevice، RequestParametersFromDevice |
 | ساعت | SetDeviceDateTime |
+| قفل ترازو | SetScaleLock(bool)، ParametersWriteConfirmed |
 | پیام دستی | ShowManualDeviceMessage، ManualDeviceMessageConfirmed، ManualDeviceMessageRejected |
 | نام و رمز کاربر | SetDeviceUserName، ChangeDeviceUserPassword |
-| دریافت و ارسال مشخصات کامل کاربر | RequestUserFromDevice(UserType)، SendUserToDevice(DeviceUser)، UserReceived، UserWriteConfirmed؛ در موتور موجود، نمونه مستقیم و پذیرش سخت‌افزاری این دو مسیر هنوز تکمیل نشده است. |
+| دریافت و ارسال مشخصات کامل کاربر | RequestUserFromDevice(UserType)، SendUserToDevice(DeviceUser)، UserReceived، UserWriteConfirmed؛ در موتور و نمونه مستقیم موجود؛ پذیرش سخت‌افزاری باقی است. |
 | شماره فاکتور | ریست مستقل ممنوع؛ متد قدیمی `ResetDeviceInvoiceNumber` فقط برای سازگاری باقی مانده و `NotSupportedException` می‌دهد. |
 | نتیجه انتقال | PlusTransferCompleted، TransferProgress، CommandError |
 | فروش | SalesMode، CompleteInvoiceReceived، InvoiceReceived، InvoiceReturnReceived (کاندید محافظت‌شده) |
@@ -60,3 +61,7 @@ server.Open();
 `Guid[] ids = device.SendPluAndHotkeysToDevice(items, mappings, false);`
 
 هر دو payload قبل از صف آماده می‌شوند. ورودی mappings شامل تمام ۱۴۰ نگاشت است؛ صفر یعنی حذف تخصیص. ابتدا فرمان ۶ کالا و فقط پس از Confirm نهایی همان عملیات، فرمان ۱۸ کلید سریع آغاز می‌شود. ترتیب شناسه‌های خروجی: کالا، کلید سریع. با PlusTransferCompleted و OperationId نتیجه هر مرحله را بررسی کنید. خطای کالا مانع ارسال کلید می‌شود؛ خطای کلید پس از موفقیت کالا، موفقیت جزئی است و rollback کالا انجام نمی‌شود. در خطای مقدماتی LCD یا قطع ارتباط، CommandError/DeviceDisconnected را نیز بررسی کنید؛ تضمین صدور نتیجه جداگانه برای مرحله‌ای که شروع نشده وجود ندارد. در حالت false کالاهای دیگر حفظ می‌شوند؛ true جایگزینی کامل کالا است و تمام کلیدهای غیرصفر باید به یکی از PLUهای ورودی اشاره کنند. ارسال تکی کالا با حفظ بقیه کلیدها نیازمند snapshot کامل نگاشت‌های قبلی یا بانک کلید معتبر مصرف‌کننده است؛ لیست ناقص را با صفر تکمیل نکنید مگر عمداً قصد حذف سایر تخصیص‌ها را داشته باشید. PLUS قدیمی نگاشت مستقل ۱۴۰ کلید ندارد. نمونه Direct در تب کالا دکمه ارسال ترکیبی دارد.
+
+### کاربران و قفل دستگاه
+
+در نمونه آزمایشگاهی، قفل/باز کردن قفل با SetScaleLock(true/false) از مسیر فرمان ۸ و پارامتر ۳۴ انجام می‌شود؛ تأیید نهایی ParametersWriteConfirmed است. دریافت کاربر با RequestUserFromDevice و UserReceived، و ارسال کامل مشخصات با SendUserToDevice و UserWriteConfirmed انجام می‌شود. پیش از ارسال کامل، همان کاربر و همان نشست باید خوانده شوند. رمز خوانده‌شده در حافظه فرم حفظ می‌شود و در Log نمایش داده نمی‌شود؛ تغییر رمز جداگانه با ChangeDeviceUserPassword است. PLUS دارای هفت و T-PLUS دارای شش مجوز قابل‌تنظیم است؛ AccessToPluProperties برای T-PLUS رزرو شده و نمایش داده نمی‌شود. برای مهاجرت تره‌بار فقط SetDeviceUserName و ChangeDeviceUserPassword برای AdminUser لازم است؛ مدیریت کامل کاربران برای SDK عمومی باقی می‌ماند.
