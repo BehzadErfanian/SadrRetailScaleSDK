@@ -30,9 +30,10 @@
     <EmbeddedResource Include="TesterForm.resx"><DependentUpon>TesterForm.cs</DependentUpon></EmbeddedResource>
     <None Include="App.config"/>
   </ItemGroup>
-  <Target Name="CheckApprovedLibraries" BeforeTargets="ResolveReferences">
+  <Target Name="CheckApprovedLibraries" BeforeTargets="ResolveReferences" Condition="'$(DesignTimeBuild)' != 'true'">
     <Error Condition="!Exists('..\..\Libraries\SibeSadrServer.SadrGroup.ir.dll')" Text="Missing approved SADR engine DLL."/>
     <Error Condition="!Exists('..\..\Libraries\SadrCommunicationDiagnostics.dll')" Text="Missing approved SADR diagnostics DLL."/>
+    <Exec Command="powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\..\..\Build\Verify-Libraries.ps1&quot;"/>
   </Target>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets"/>
 </Project>
