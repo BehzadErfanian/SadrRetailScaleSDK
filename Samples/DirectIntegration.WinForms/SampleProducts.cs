@@ -1,5 +1,5 @@
 using System.Collections.Generic;
-using SibeSadr;
+using SadrScaleSDK;
 
 namespace SadrRetailScaleSDK.Direct
 {
