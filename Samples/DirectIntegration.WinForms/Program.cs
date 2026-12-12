@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Windows.Forms;
 using SibeSadr;
+using SadrCommunicationDiagnostics;
 
 namespace SadrRetailScaleSDK.Direct
 {
@@ -36,6 +37,10 @@ namespace SadrRetailScaleSDK.Direct
                         if (server.SalesMode != SalesReceiveMode.ApplicationManaged) throw new InvalidOperationException("Runtime default changed.");
                         if (server.ConnectionMode != PlusConnectionMode.Automatic) throw new InvalidOperationException("Runtime connection default changed.");
                         if (server.NetworkProfile != ScaleNetworkProfile.Standard) throw new InvalidOperationException("Runtime network profile default changed.");
+                        server.ErrorLogEnabled = false;
+                        server.ErrorLogCompactMode = true;
+                        if (server.ErrorLogEnabled || !server.ErrorLogCompactMode)
+                            throw new InvalidOperationException("Diagnostic policy selection failed.");
                         server.NetworkProfile = ScaleNetworkProfile.HighDensity;
                         if (server.NetworkProfile != ScaleNetworkProfile.HighDensity) throw new InvalidOperationException("Network profile selection failed.");
                         server.ConnectionMode = PlusConnectionMode.Manual;
@@ -63,7 +68,8 @@ namespace SadrRetailScaleSDK.Direct
             }
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            Application.Run(new TesterForm());
+            try { Application.Run(new TesterForm()); }
+            finally { CommunicationDiagnostics.Shutdown(); }
             return 0;
         }
     }
