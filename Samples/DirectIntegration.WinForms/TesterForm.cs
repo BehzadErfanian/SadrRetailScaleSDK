@@ -18,6 +18,8 @@ namespace SadrRetailScaleSDK.Direct
         private volatile bool closing;
         private SibeSadr_Device settingsDevice;
         private SibeSadr_Device settingsReadPending;
+        private bool refreshingDevices;
+        private bool showSettingsAfterRead;
 
         public TesterForm()
         {
@@ -50,9 +52,10 @@ namespace SadrRetailScaleSDK.Direct
 
         private void sampleProductsButton_Click(object sender, EventArgs e) => LoadSampleProducts();
         private void sampleKeysButton_Click(object sender, EventArgs e) => LoadSampleKeys();
-        private void devices_SelectedIndexChanged(object sender, EventArgs e)
+        private void devices_CurrentCellChanged(object sender, EventArgs e)
         {
-            var selected = devices.SelectedItem as DeviceRow;
+            if (refreshingDevices) return;
+            var selected = SelectedDeviceRow;
             if (settingsReadPending != null && (selected == null || settingsReadPending != selected.Device))
                 settingsReadPending = null;
             if (settingsDevice != (selected == null ? null : selected.Device))
@@ -110,8 +113,8 @@ namespace SadrRetailScaleSDK.Direct
         private void UpdateConnectionState()
         {
             bool running = server != null;
-            var row = devices.SelectedItem as DeviceRow;
-            bool connected = running && row != null && row.Device.isAuthenticated;
+            var row = SelectedDeviceRow;
+            bool connected = running && row != null && row.Online && row.Device.isAuthenticated && !row.Device.MaintenanceMode;
             bool tplus = connected && string.Equals(row.Device.ProtocolProfile.Model, "T-PLUS", StringComparison.OrdinalIgnoreCase);
             startButton.Enabled = !running;
             stopButton.Enabled = running;
@@ -120,10 +123,16 @@ namespace SadrRetailScaleSDK.Direct
             disconnectButton.Enabled = connected;
             sendProductsButton.Enabled = replaceProductsButton.Enabled = updateProductsButton.Enabled = readProductsButton.Enabled = connected;
             readKeysButton.Enabled = sendKeysButton.Enabled = tplus;
-            readParametersButton.Enabled = connected && settingsReadPending == null;
+            readDeviceInfoButton.Enabled = readParametersButton.Enabled = connected && settingsReadPending == null;
             sendParametersButton.Enabled = connected && settingsDevice == row.Device && settingsReadPending == null && parameterGrid.Rows.Count > 0;
             timeButton.Enabled = messageButton.Enabled = usernameButton.Enabled = passwordButton.Enabled = connected;
-            serverStatus.Text = running ? "سرور فعال | ترازو: " + devices.Items.Count : "سرور متوقف";
+            int online = devices.Rows.Cast<DataGridViewRow>().Count(r => ((DeviceRow)r.Tag)?.Online == true);
+            serverStatus.Text = running ? "سرور فعال | آنلاین: " + online : "سرور متوقف";
+            activeDevice.Text = row == null ? "ترازوی مقصد: انتخاب نشده" :
+                "ترازوی مقصد: " + row.Device.ClientIP + " | " + row.Device.ProtocolProfile.Model +
+                " | شماره: " + row.ScaleNumber + " | " + (row.Online ? "آنلاین" : "قطع");
+            activeDevice.ForeColor = connected ? Color.FromArgb(21, 118, 78) : Color.FromArgb(100, 116, 139);
+            ShowDeviceDetails(row);
             serverStatus.ForeColor = running ? Color.FromArgb(21, 118, 78) : Color.FromArgb(100, 116, 139);
         }
 
@@ -149,15 +158,19 @@ namespace SadrRetailScaleSDK.Direct
             HotkeyMapping.ValidateFull(mappings);
             RequireTPlus().SendHotkeyMappingsToDevice(mappings);
         }));
-        private void readParametersButton_Click(object sender, EventArgs e) => Run(() =>
+        private void readParametersButton_Click(object sender, EventArgs e) => Run(() => RequestParameterRead(true));
+        private void readDeviceInfoButton_Click(object sender, EventArgs e) => Run(() => RequestParameterRead(false));
+
+        private void RequestParameterRead(bool navigateToSettings)
         {
             var device = RequireDevice();
             settingsReadPending = device;
+            showSettingsAfterRead = navigateToSettings;
             parameterHint.Text = "در انتظار دریافت تنظیمات از " + Describe(device);
             UpdateConnectionState();
             try { device.RequestParametersFromDevice(); }
             catch { settingsReadPending = null; UpdateConnectionState(); throw; }
-        });
+        }
 
         private void sendParametersButton_Click(object sender, EventArgs e) => Run(() =>
         {
@@ -263,7 +276,7 @@ namespace SadrRetailScaleSDK.Direct
             }
         }
 
-        private void ShowParameters(SibeSadr_Device device, List<ParameterRow> rows)
+        private void ShowParameters(SibeSadr_Device device, List<ParameterRow> rows, string scaleNumber, string displayName, string serial)
         {
             if (closing || IsDisposed || !IsHandleCreated) return;
             try
@@ -271,9 +284,18 @@ namespace SadrRetailScaleSDK.Direct
                 BeginInvoke(new Action(() =>
                 {
                     if (closing || IsDisposed) return;
-                    if (!ReferenceEquals(settingsReadPending, device)) return;
+                    foreach (DataGridViewRow deviceGridRow in devices.Rows)
+                    {
+                        var info = deviceGridRow.Tag as DeviceRow;
+                        if (info == null || !ReferenceEquals(info.Device, device)) continue;
+                        info.ScaleNumber = scaleNumber;
+                        info.DisplayName = displayName;
+                        info.Serial = serial;
+                        UpdateDeviceGridRow(deviceGridRow, info);
+                    }
+                    if (!ReferenceEquals(settingsReadPending, device)) { UpdateConnectionState(); return; }
                     settingsReadPending = null;
-                    var selected = devices.SelectedItem as DeviceRow;
+                    var selected = SelectedDeviceRow;
                     if (selected == null || !ReferenceEquals(selected.Device, device)) { UpdateConnectionState(); return; }
                     parameterGrid.Rows.Clear();
                     settingsDevice = device;
@@ -300,7 +322,7 @@ namespace SadrRetailScaleSDK.Direct
                         if (!setting.Editable) row.Cells[3].Style.BackColor = Color.FromArgb(241, 245, 249);
                     }
                     parameterHint.Text = Describe(device) + " | " + rows.Count + " پارامتر | فقط مقادیر تغییرکرده ارسال می‌شوند.";
-                    tabs.SelectedTab = parameterPage;
+                    if (showSettingsAfterRead) tabs.SelectedTab = parameterPage;
                     UpdateConnectionState();
                 }));
             }
@@ -384,9 +406,11 @@ namespace SadrRetailScaleSDK.Direct
             candidate.HotkeyMappingsWriteConfirmed += d => WriteLog("Hotkey write confirmed: " + Describe(d));
             candidate.ParametersReceived += (d, value) =>
             {
-                var rows = DescribeParameters(string.Equals(d.ProtocolProfile.Model, "T-PLUS", StringComparison.OrdinalIgnoreCase),
-                    d.Parameteres ?? new List<Parameter>());
-                ShowParameters(d, rows);
+                bool tplus = string.Equals(d.ProtocolProfile.Model, "T-PLUS", StringComparison.OrdinalIgnoreCase);
+                var values = (d.Parameteres ?? new List<Parameter>()).Where(x => x != null).ToList();
+                var rows = DescribeParameters(tplus, values);
+                ShowParameters(d, rows, ParameterValue(values, tplus ? 11 : 4),
+                    ParameterValue(values, tplus ? 3 : 22), tplus ? ParameterValue(values, 82) : "—");
             };
             candidate.ParametersWriteConfirmed += d => WriteLog("Parameters write confirmed: " + Describe(d));
             candidate.ManualDeviceMessageConfirmed += d => WriteLog("Message confirmed: " + Describe(d));
@@ -429,7 +453,9 @@ namespace SadrRetailScaleSDK.Direct
             parameterGrid.Rows.Clear();
             try { if (current != null) current.Dispose(); }
             finally {
-                devices.Items.Clear(); port.Enabled = true;
+                refreshingDevices = true;
+                try { devices.Rows.Clear(); } finally { refreshingDevices = false; }
+                port.Enabled = true;
                 salesMode.Enabled = true;
                 UpdateConnectionState();
                 if (!closing) WriteLog("سرور متوقف شد.");
@@ -531,30 +557,107 @@ namespace SadrRetailScaleSDK.Direct
             WriteLog(requested == null ? "No incoming transport for this IP yet." : "Connection requested; wait for authentication event.");
         }
 
+        private DeviceRow SelectedDeviceRow =>
+            devices.CurrentRow == null ? null : devices.CurrentRow.Tag as DeviceRow;
+
+        private static string ParameterValue(IEnumerable<Parameter> values, int number)
+        {
+            var p = values.LastOrDefault(x => (int)x.Key == number);
+            return p == null || string.IsNullOrWhiteSpace(p.Value) ? "—" : p.Value;
+        }
+
         private void RefreshDevices()
         {
             if (server == null) return;
-            var selected = devices.SelectedItem as DeviceRow;
             var snapshot = server.Connected_Devices;
-            if (devices.Items.Count == snapshot.Count &&
-                devices.Items.Cast<DeviceRow>().Select(x => x.Device).SequenceEqual(snapshot)) { UpdateConnectionState(); return; }
-            devices.BeginUpdate();
-            try {
-                devices.Items.Clear();
-                foreach (var d in snapshot) devices.Items.Add(new DeviceRow(d));
-                if (selected != null)
-                    for (int i = 0; i < devices.Items.Count; i++)
-                        if (ReferenceEquals(((DeviceRow)devices.Items[i]).Device, selected.Device)) devices.SelectedIndex = i;
-                if (devices.SelectedIndex < 0 && devices.Items.Count > 0) devices.SelectedIndex = 0;
+            bool wasEmpty = devices.Rows.Count == 0;
+            var selectedBefore = SelectedDeviceRow;
+            refreshingDevices = true;
+            try
+            {
+                // Keep disconnected rows for the current listener session. Do not
+                // silently switch the destination if the selected scale disconnects.
+                foreach (DataGridViewRow gridRow in devices.Rows)
+                {
+                    var info = (DeviceRow)gridRow.Tag;
+                    info.Online = snapshot.Contains(info.Device) && info.Device.isAuthenticated;
+                }
+                foreach (var d in snapshot)
+                {
+                    var existing = devices.Rows.Cast<DataGridViewRow>()
+                        .FirstOrDefault(r => ReferenceEquals(((DeviceRow)r.Tag).Device, d));
+                    if (existing != null) { ((DeviceRow)existing.Tag).Online = true; continue; }
+
+                    // A re-authenticated stable ID replaces its offline session.
+                    // Do not reuse stale configuration values from that session.
+                    var previous = devices.Rows.Cast<DataGridViewRow>()
+                        .FirstOrDefault(r => !((DeviceRow)r.Tag).Online &&
+                            !string.IsNullOrEmpty(d.ID) && string.Equals(((DeviceRow)r.Tag).Device.ID, d.ID, StringComparison.Ordinal));
+                    var info = new DeviceRow(d) { Online = true };
+                    if (previous == null)
+                    {
+                        int index = devices.Rows.Add();
+                        previous = devices.Rows[index];
+                    }
+                    previous.Tag = info;
+                }
+                foreach (DataGridViewRow gridRow in devices.Rows)
+                    UpdateDeviceGridRow(gridRow, (DeviceRow)gridRow.Tag);
+
+                if (wasEmpty && devices.Rows.Count > 0)
+                    devices.CurrentCell = devices.Rows[0].Cells[0];
             }
-            finally { devices.EndUpdate(); UpdateConnectionState(); }
+            finally { refreshingDevices = false; }
+            if (!ReferenceEquals(selectedBefore, SelectedDeviceRow))
+                devices_CurrentCellChanged(devices, EventArgs.Empty);
+            else
+            {
+                // A disconnected session must not retain an active pending read.
+                if (settingsReadPending != null && !snapshot.Contains(settingsReadPending))
+                    settingsReadPending = null;
+                UpdateConnectionState();
+            }
+        }
+
+        private static string DisplayTime(DateTime time) =>
+            time == DateTime.MinValue ? "—" : time.ToString("yyyy/MM/dd HH:mm:ss", CultureInfo.InvariantCulture);
+
+        private void UpdateDeviceGridRow(DataGridViewRow row, DeviceRow info)
+        {
+            var d = info.Device;
+            string board, software, full;
+            bool parsed = PlusProtocolProfile.TryParseTPlusFirmware(d.Name, out board, out software, out full);
+            string status = !info.Online ? "قطع ارتباط" : d.MaintenanceMode ? "حالت ارتقا" :
+                d.HasActivePlusTransfer ? "در حال انتقال" : "آنلاین";
+            object[] values = { status, info.ScaleNumber, d.ClientIP, d.ProtocolProfile.Model,
+                parsed ? software : (d.Name ?? "—"), parsed ? board : "—",
+                info.DisplayName, d.ID, DisplayTime(d.AuthenticatedAt) };
+            for (int index = 0; index < values.Length; index++)
+                if (!Equals(row.Cells[index].Value, values[index])) row.Cells[index].Value = values[index];
+            row.Cells[0].Style.ForeColor = !info.Online ? Color.FromArgb(170, 52, 39) :
+                d.MaintenanceMode ? Color.DarkOrange : Color.FromArgb(21, 118, 78);
+        }
+
+        private void ShowDeviceDetails(DeviceRow info)
+        {
+            if (info == null) { deviceDetails.Text = "برای مشاهده مشخصات و تعیین مقصد عملیات، یک ردیف انتخاب کنید."; return; }
+            var d = info.Device;
+            deviceDetails.Text = "Authentication name: " + (d.Name ?? "—") + " | ID: " + d.ID +
+                Environment.NewLine + "نام ترازو: " + info.DisplayName + " | شماره ترازو: " + info.ScaleNumber +
+                " | سریال: " + info.Serial + " | زمان احراز هویت: " + DisplayTime(d.AuthenticatedAt) +
+                Environment.NewLine + "Heartbeat: " + (d.Hearbeat ? "فعال" : "غیرفعال") +
+                " | آخرین بررسی: " + DisplayTime(d.LastVerifyTime) +
+                " | ID regenerated: " + (d.WasIdRegenerated ? "Yes" : "No") +
+                " | Upgrade mode: " + (d.MaintenanceMode ? "Yes" : "No") +
+                " | Codec: " + (d.UsesServerTextCodec ? "T-PLUS V14+" : "CP1256");
         }
 
         private SibeSadr_Device RequireDevice()
         {
-            var row = devices.SelectedItem as DeviceRow;
-            if (server == null || row == null || !server.Connected_Devices.Contains(row.Device) || !row.Device.isAuthenticated)
-                throw new InvalidOperationException("ترازوی احراز هویت شده را انتخاب کنید.");
+            var row = SelectedDeviceRow;
+            if (server == null || row == null || !row.Online ||
+                !server.Connected_Devices.Contains(row.Device) || !row.Device.isAuthenticated || row.Device.MaintenanceMode)
+                throw new InvalidOperationException("از تب ترازوها یک ترازوی آنلاین و آماده انتخاب کنید.");
             return row.Device;
         }
 
@@ -622,6 +725,10 @@ namespace SadrRetailScaleSDK.Direct
         private sealed class DeviceRow
         {
             public SibeSadr_Device Device { get; }
+            public bool Online { get; set; }
+            public string ScaleNumber { get; set; } = "—";
+            public string DisplayName { get; set; } = "—";
+            public string Serial { get; set; } = "—";
             public DeviceRow(SibeSadr_Device device) { Device = device; }
             public override string ToString() => Describe(Device);
         }
