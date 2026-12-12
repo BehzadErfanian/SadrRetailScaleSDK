@@ -20,3 +20,23 @@ foreach ($folder in @('bin','obj')) {
 }
 & $exe (Join-Path $root 'SadrRetailScaleSDK.sln') /m /t:Rebuild "/p:Configuration=$Configuration" '/p:Platform=Any CPU'
 if($LASTEXITCODE -ne 0){throw "Build failed: $LASTEXITCODE"}
+
+# Exercise the exact protected DLLs copied to the consumer output.
+$out = Join-Path $sample "bin\$Configuration"
+foreach ($name in @('SadrScaleSDK.dll','SadrCommunicationDiagnostics.dll')) {
+    $source = Join-Path $root "Libraries\$name"
+    $target = Join-Path $out $name
+    if (!(Test-Path -LiteralPath $target) -or (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash) {
+        throw "Consumer output does not match the approved pair: $name"
+    }
+}
+if (Test-Path -LiteralPath (Join-Path $out 'SibeSadrServer.SadrGroup.ir.dll')) { throw 'Internal DLL present in consumer output.' }
+$reportDir = Join-Path $root 'artifacts'
+New-Item -ItemType Directory -Force -Path $reportDir | Out-Null
+$report = Join-Path $reportDir 'DeveloperSmoke.txt'
+if (Test-Path -LiteralPath $report) { Remove-Item -LiteralPath $report -Force }
+$tester = Join-Path $out 'SadrRetailScaleTester.exe'
+$process = Start-Process -FilePath $tester -ArgumentList @('--smoke', ('"{0}"' -f $report)) -Wait -PassThru
+if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report }
+if ($process.ExitCode -ne 0 -or !(Test-Path -LiteralPath $report)) { throw "Developer tester smoke failed: $($process.ExitCode)" }
+Write-Host "Developer test application: $tester"
