@@ -34,6 +34,7 @@ namespace SadrRetailScaleSDK.Direct
                 ReferenceEquals(button, sendParametersButton) ||
                 ReferenceEquals(button, startButton) ||
                 ReferenceEquals(button, sendProductsButton) ||
+                ReferenceEquals(button, sendProductsAndKeysButton) ||
                 ReferenceEquals(button, sendKeysButton);
             bool danger = ReferenceEquals(button, replaceProductsButton);
             if (!button.Enabled)
@@ -167,7 +168,7 @@ namespace SadrRetailScaleSDK.Direct
             connectButton.Enabled = running && server.ConnectionMode == PlusConnectionMode.Manual;
             disconnectButton.Enabled = connected;
             sendProductsButton.Enabled = replaceProductsButton.Enabled = readProductsButton.Enabled = connected;
-            readKeysButton.Enabled = sendKeysButton.Enabled = tplus;
+            readKeysButton.Enabled = sendKeysButton.Enabled = sendProductsAndKeysButton.Enabled = tplus;
             readDeviceInfoButton.Enabled = readParametersButton.Enabled = connected && settingsReadPending == null;
             sendParametersButton.Enabled = connected && settingsDevice == row.Device && settingsReadPending == null && parameterGrid.Rows.Count > 0;
             timeButton.Enabled = messageButton.Enabled = usernameButton.Enabled = passwordButton.Enabled = connected;
@@ -186,6 +187,11 @@ namespace SadrRetailScaleSDK.Direct
         private void connectButton_Click(object sender, EventArgs e) => Run(RequestConnection);
         private void disconnectButton_Click(object sender, EventArgs e) => Run(() => RequireDevice().SoftDisconnect());
         private void sendProductsButton_Click(object sender, EventArgs e) => Run(() => RequireDevice().SendPluSetToDevice(ParseProducts(), false));
+        private void sendProductsAndKeysButton_Click(object sender, EventArgs e) => Run(() => Confirm("ابتدا کالاها و پس از تأیید ترازو هر ۱۴۰ کلید سریع ارسال می‌شوند. کلیدهای صفر بدون تخصیص خواهند شد.", () =>
+        {
+            var ids = RequireTPlus().SendPluAndHotkeysToDevice(ParseProducts(), ParseKeys());
+            WriteLog("Combined transfer requested | PLU: " + ids[0] + " | Hotkeys: " + ids[1]);
+        }));
         private void replaceProductsButton_Click(object sender, EventArgs e) => Run(() => Confirm("تمام کالاهای قبلی ممکن است حذف شوند.", () => RequireDevice().SendPluSetToDevice(ParseProducts(), true)));
         private void readProductsButton_Click(object sender, EventArgs e) => Run(() => RequireDevice().RequestPluSetFromDevice());
         private SibeSadr_Device RequireTPlus()
