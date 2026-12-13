@@ -79,6 +79,7 @@ namespace SadrRetailScaleSDK.Direct
         private Label saleSummary;
         private DataGridView saleDetails;
         private DataGridViewTextBoxColumn lineId;
+        private DataGridViewTextBoxColumn lineReturnStatus;
         private DataGridViewTextBoxColumn linePlu;
         private DataGridViewTextBoxColumn lineName;
         private DataGridViewTextBoxColumn lineWeight;
@@ -253,6 +254,7 @@ namespace SadrRetailScaleSDK.Direct
             this.saleSummary = new Label();
             this.saleDetails = new DataGridView();
             this.lineId = new DataGridViewTextBoxColumn();
+            this.lineReturnStatus = new DataGridViewTextBoxColumn();
             this.linePlu = new DataGridViewTextBoxColumn();
             this.lineName = new DataGridViewTextBoxColumn();
             this.lineWeight = new DataGridViewTextBoxColumn();
@@ -773,7 +775,7 @@ namespace SadrRetailScaleSDK.Direct
             this.saleSourceModel.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleCenter;
             this.pendingSales.Columns.Add(this.saleSourceModel);
             this.saleFactorNumber.Name = "saleFactorNumber";
-            this.saleFactorNumber.HeaderText = "رسید / FID مرجع";
+            this.saleFactorNumber.HeaderText = "FID فروش";
             this.saleFactorNumber.Width = 100;
             this.saleFactorNumber.SortMode = DataGridViewColumnSortMode.NotSortable;
             this.saleFactorNumber.ReadOnly = true;
@@ -788,8 +790,8 @@ namespace SadrRetailScaleSDK.Direct
             this.saleBarcode.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleCenter;
             this.pendingSales.Columns.Add(this.saleBarcode);
             this.saleType.Name = "saleType";
-            this.saleType.HeaderText = "نوع";
-            this.saleType.Width = 75;
+            this.saleType.HeaderText = "وضعیت فروش";
+            this.saleType.Width = 115;
             this.saleType.MinimumWidth = 65;
             this.saleType.SortMode = DataGridViewColumnSortMode.NotSortable;
             this.saleType.ReadOnly = false;
@@ -933,6 +935,13 @@ namespace SadrRetailScaleSDK.Direct
             this.lineCode.SortMode = DataGridViewColumnSortMode.NotSortable;
             this.lineCode.ReadOnly = false;
             this.saleDetails.Columns.Add(this.lineCode);
+            this.lineReturnStatus.Name = "lineReturnStatus";
+            this.lineReturnStatus.HeaderText = "وضعیت مرجوعی";
+            this.lineReturnStatus.FillWeight = 100F;
+            this.lineReturnStatus.MinimumWidth = 105;
+            this.lineReturnStatus.SortMode = DataGridViewColumnSortMode.NotSortable;
+            this.lineReturnStatus.ReadOnly = true;
+            this.saleDetails.Columns.Add(this.lineReturnStatus);
             this.salesLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             this.salesLayout.Controls.Add(this.salesHint, 0, 0);
             this.salesLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
