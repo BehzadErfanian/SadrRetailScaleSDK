@@ -35,10 +35,11 @@ namespace SadrRetailScaleSDK.Direct
                         samples.Any(p => !p.Name.Any(c => c >= '\u0600' && c <= '\u06ff') || p.Price == 0))
                         throw new InvalidOperationException("Persian test product fixtures are invalid.");
                     VerifyPublicLifecycle();
+                    VerifyAutomaticEnrollment();
                     var assembly = typeof(SadrScaleManager).Assembly;
                     if (assembly.GetReferencedAssemblies().Any(r => r.Name == "SadrScales.Runtime" || r.Name == "SadrSQLConnection" || r.Name == "SadrLabelScale"))
                         throw new InvalidOperationException("Unexpected application or scale driver dependency.");
-                    File.WriteAllText(args[1], "PASS: Designer initialization, Persian product grid, 140 hotkey mappings, protected public API, listener lifecycle, offline rejection, duplicate connect, cancellation and isolated callbacks. " + assembly.FullName);
+                    File.WriteAllText(args[1], "PASS: Designer initialization, Persian product grid, 140 hotkey mappings, protected public API, listener lifecycle, offline rejection, duplicate connect, cancellation, isolated callbacks and opt-in automatic enrollment. " + assembly.FullName);
                     return 0;
                 }
                 catch (Exception ex)
@@ -95,6 +96,62 @@ namespace SadrRetailScaleSDK.Direct
                     manager.Close();
                 }
                 finally { release.Set(); }
+            }
+        }
+        private static void VerifyAutomaticEnrollment()
+        {
+            var probe = new TcpListener(IPAddress.Loopback, 0);
+            probe.Start();
+            int port = ((IPEndPoint)probe.LocalEndpoint).Port;
+            probe.Stop();
+            using (var manager = new SadrScaleManager { Port = port, ErrorLogEnabled = false })
+            {
+                if (manager.AutoConnectEnabled) throw new InvalidOperationException("Automatic admission must be opt-in.");
+                manager.Open();
+                try
+                {
+                    using (var transport = new TcpClient())
+                    {
+                        transport.Connect(IPAddress.Loopback, port);
+                        Thread.Sleep(1000);
+                        if (manager.GetConnectionState(IPAddress.Loopback).State != ScaleConnectionState.NotConnected)
+                            throw new InvalidOperationException("Manual admission registered an unsolicited TCP connection.");
+                    }
+                }
+                finally { manager.Close(); }
+
+                manager.AutoConnectEnabled = true;
+                manager.Open();
+                try
+                {
+                    using (var transport = new TcpClient())
+                    {
+                        transport.Connect(IPAddress.Loopback, port);
+                        if (!SpinWait.SpinUntil(() => manager.GetConnectionState(IPAddress.Loopback).State ==
+                            ScaleConnectionState.Authenticating, 5000))
+                            throw new InvalidOperationException("Automatic admission did not begin the managed handshake.");
+                        if (manager.Disconnect(IPAddress.Loopback).State != ScaleConnectionState.NotConnected)
+                            throw new InvalidOperationException("Explicit disconnect did not revoke automatic registration.");
+                    }
+                    using (var transport = new TcpClient())
+                    {
+                        transport.Connect(IPAddress.Loopback, port);
+                        Thread.Sleep(1000);
+                        if (manager.GetConnectionState(IPAddress.Loopback).State != ScaleConnectionState.NotConnected)
+                            throw new InvalidOperationException("Automatic admission ignored explicit disconnect.");
+                        using (var cancel = new CancellationTokenSource())
+                        {
+                            var attempt = manager.ConnectAsync(IPAddress.Loopback, cancel.Token);
+                            if (!SpinWait.SpinUntil(() => manager.GetConnectionState(IPAddress.Loopback).State ==
+                                ScaleConnectionState.Authenticating, 5000))
+                                throw new InvalidOperationException("Explicit Connect did not override the automatic exclusion.");
+                            cancel.Cancel();
+                            if (!attempt.Wait(3000) || attempt.Result.State != ScaleConnectionState.Cancelled)
+                                throw new InvalidOperationException("Explicit cancellation failed in automatic mode.");
+                        }
+                    }
+                }
+                finally { manager.Close(); }
             }
         }
     }
