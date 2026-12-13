@@ -18,7 +18,10 @@ foreach ($folder in @('bin','obj')) {
     $target = Join-Path $sample $folder
     if (Test-Path -LiteralPath $target) { Remove-Item -LiteralPath $target -Recurse -Force }
 }
-& $exe (Join-Path $root 'SadrRetailScaleSDK.sln') /m /t:Rebuild "/p:Configuration=$Configuration" '/p:Platform=Any CPU'
+# Build the sole consumer project directly. Visual Studio may rewrite the local
+# solution platform mappings; they are not needed for this reproducible build.
+$project = Join-Path $sample 'DirectIntegration.WinForms.csproj'
+& $exe $project /m /t:Rebuild "/p:Configuration=$Configuration" '/p:Platform=AnyCPU'
 if($LASTEXITCODE -ne 0){throw "Build failed: $LASTEXITCODE"}
 
 # Exercise the exact protected DLLs copied to the consumer output.
