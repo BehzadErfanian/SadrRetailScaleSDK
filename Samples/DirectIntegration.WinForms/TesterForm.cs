@@ -1101,6 +1101,26 @@ namespace SadrRetailScaleSDK.Direct
             if (pendingSales.RowCount != 2 || original.ReturnStatus != "مرجوع شد" ||
                 Convert.ToString(saleDetails.Rows[0].Cells["lineReturnStatus"].Value) != "مرجوع شد")
                 throw new InvalidOperationException("Full return or selected-grid refresh failed.");
+            // A return for an invoice outside the display window must still
+            // resolve via the independent index. A duplicate sale must not reset it.
+            recentSales.Remove(original);
+            ApplyInvoiceEvent(original);
+            if (recentSales.Contains(original) || original.ReturnedLineIds.Count != 2)
+                throw new InvalidOperationException("Duplicate sale replaced the original return state.");
+            var oldSale = new SaleRow("scale-A", first.Address, new Invoice
+            {
+                InvoiceType = InvoiceType.SaleInvoice, Factor_Number = 903, Factor_Barcode = "25001000000008",
+                Records = new List<SaleRecord> { new SaleRecord { ID = 1 } }
+            }, "session-A");
+            ApplyInvoiceEvent(oldSale);
+            recentSales.Remove(oldSale);
+            ApplyInvoiceEvent(new SaleRow("scale-A", first.Address, new Invoice
+            {
+                InvoiceType = InvoiceType.CancelInvoice, Factor_Number = 8,
+                Records = new List<SaleRecord> { new SaleRecord { ID = 1, RecordType = RecordType.CanceledItem } }
+            }, "session-A"));
+            if (!recentSales.Contains(oldSale) || oldSale.ReturnStatus != "مرجوع شد")
+                throw new InvalidOperationException("Return for a sale outside the display window failed.");
             clearSalesButton_Click(this, EventArgs.Empty);
             // Also exercise disposal after switching away from a populated grid.
             recentSales.Add(first); recentSales.Add(second);
@@ -1128,7 +1148,7 @@ namespace SadrRetailScaleSDK.Direct
 
         private static string SaleKey(SaleRow row)
         {
-            uint fid = OriginalFid(row.Invoice);
+            uint fid = row.StableFid;
             if (fid == 0 || string.IsNullOrWhiteSpace(row.DeviceId) || row.DeviceId == "?") return null;
             return row.DeviceId.Trim() + ":" + fid.ToString(CultureInfo.InvariantCulture);
         }
@@ -1172,7 +1192,7 @@ namespace SadrRetailScaleSDK.Direct
             }
 
             SaleRow existing;
-            if (key != null && salesByFid.TryGetValue(key, out existing)) return;
+            if (key != null && salesByFid.TryGetValue(key, out existing)) return; // preserve existing return state
             if (key != null)
             {
                 if (salesByFid.Count >= MaximumRememberedSales)
@@ -1251,7 +1271,7 @@ namespace SadrRetailScaleSDK.Direct
                 case "saleSourceAddress": e.Value = row.Address; break;
                 case "saleDevice": e.Value = row.DeviceId; break;
                 case "saleSourceModel": e.Value = invoice.ScaleModel; break;
-                case "saleFactorNumber": e.Value = OriginalFid(invoice) == 0 ? (object)"—" : OriginalFid(invoice); break;
+                case "saleFactorNumber": e.Value = row.StableFid == 0 ? (object)"—" : row.StableFid; break;
                 case "saleBarcode": e.Value = invoice.Factor_Barcode; break;
                 case "saleType": e.Value = row.ReturnStatus; break;
                 case "saleTime": e.Value = invoice.Date.ToString("HH:mm:ss"); break;
@@ -1327,7 +1347,7 @@ namespace SadrRetailScaleSDK.Direct
             saleDetails.Rows.Clear();
             if (row == null) { saleSummary.Text = "یک فاکتور را انتخاب کنید."; return; }
             var invoice = row.Invoice;
-            saleSummary.Text = "FID: " + OriginalFid(invoice) + " | شماره رسید: " + invoice.Factor_Number +
+            saleSummary.Text = "FID: " + row.StableFid + " | شماره رسید: " + invoice.Factor_Number +
                 " | IP: " + row.Address + " | وضعیت: " + row.ReturnStatus + " | مدل: " + invoice.ScaleModel +
                 " | تاریخ: " + invoice.Date + " | فروشنده: " + invoice.SellerName +
                 " | وزن کل: " + invoice.TotalWeight + " | تخفیف کل: " + invoice.ManualDiscount +
@@ -1351,6 +1371,7 @@ namespace SadrRetailScaleSDK.Direct
             public string Address { get; }
             public Invoice Invoice { get; }
             public string SessionId { get; }
+            public uint StableFid { get; }
             public readonly HashSet<uint> ReturnedLineIds = new HashSet<uint>();
             public int Revision;
             public string ReturnStatus
@@ -1363,7 +1384,7 @@ namespace SadrRetailScaleSDK.Direct
                 }
             }
             public SaleRow(string deviceId, string address, Invoice invoice, string sessionId)
-            { DeviceId = deviceId; Address = address; Invoice = invoice; SessionId = sessionId; }
+            { DeviceId = deviceId; Address = address; Invoice = invoice; SessionId = sessionId; StableFid = OriginalFid(invoice); }
         }
 
         private List<PLU> ParseProducts()
