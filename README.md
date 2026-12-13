@@ -1,26 +1,29 @@
 # SADR Scale SDK
 
-Official integration library for SADR-manufactured PLUS and T-PLUS retail scales.
+Official integration library for SADR PLUS and T-PLUS retail scales.
 
-**Status: Developer Edition 1.0.0 candidate — not published or accepted for production.**
+**Developer Edition 1.0.0 — Release Candidate, 2026-12-13. Not yet published or approved for production.**
 
 Developer: **Behzad Erfanian** · SADR Group
 
-## Developer Edition
+## Start here
 
-The supported entry point is `SadrScaleSDK.SadrScaleManager` in `SadrScaleSDK.dll`. The protected companion `SadrCommunicationDiagnostics.dll` is a runtime dependency, not a developer API. Do not reference or distribute the internal SADR engine.
+- [Developer guide (Persian)](Documentation/DeveloperEdition_FA.md) — supported API, integration, sales/returns, diagnostics and migration.
+- [Hardware acceptance checklist (Persian)](Documentation/Acceptance_RC_FA.md) — remaining release tests.
+- [Changelog](CHANGELOG.md) — current candidate changes.
 
-- Windows / C# / .NET Framework 4.8.
-- PLUS and T-PLUS; no third-party scale models.
-- One shared communication engine, without a bundled database or management service.
-- Managed connection lifecycle, guarded operations and complete invoice events.
+Windows / C# / .NET Framework 4.8. Reference only `SadrScaleSDK.dll`; the protected companion `SadrCommunicationDiagnostics.dll` must accompany it at runtime. Do not combine with the internal engine or previous integration DLLs. No SADR application, service or SQL database is required. PLUS and T-PLUS only; hotkey mapping is T-PLUS specific.
 
-Read the [Developer Edition guide (Persian)](Documentation/DeveloperEdition_FA.md). Obtain only the approved protected DLL pair and trusted SHA-256 manifest from SADR after acceptance.
+One `SadrScaleManager` per listening endpoint owns connection/recovery, command admission and invoice notification. Use a single subscription per application; identify sales by DeviceId and stable FID, not the wire receipt number. A return updates original line IDs. The consumer owns its business database and deduplication.
 
-## Developer test application
+## Samples and build
 
-`Samples/DirectIntegration.WinForms` now references only the public SDK. It exercises managed connect/reconnect/cancel, the public operations, invoice events and duplicate request handling. Stage the protected candidate pair with the SHA-256 manifest and run `Build/Build.ps1` on Windows / Visual Studio 2022. This also runs the public lifecycle smoke test. Common outgoing commands (products, replacement, hotkeys, product+hotkeys, clock, message, lock/unlock) allow one or more compatible online destinations or Select all. Each target is captured by IP and session, checked immediately before sequential dispatch through the same public API, and logged independently. Reads, device-specific parameters and user credentials remain single-device operations. No SDK binaries are included here. Hardware and load acceptance are still pending.
+`Samples/DirectIntegration.WinForms` uses the public API exclusively. It demonstrates explicit/automatic registration, duplicate-operation handling, multi-scale command selection, complete invoice events, return matching and passive telemetry. The sample retains up to 50,000 sales in memory (2,000 visible); it is not a production database.
 
-Older integration documents describe the previous internal laboratory API and are historical; use DeveloperEdition_FA.md for the supported API.
+Stage the approved protected DLL pair and SHA-256 manifest via `Build/Stage-Libraries.ps1`, then run `Build/Build.ps1` with Visual Studio/MSBuild and the .NET Framework 4.8 targeting pack. Build verifies the protected hashes and runs the consumer smoke suite. No SDK binaries are committed. `Build/Package-DeveloperRC.ps1` creates a local, allowlisted candidate ZIP after that build; it does not publish a release.
 
-The source code of the communication engine is not distributed here. Licensing and redistribution terms will be defined by SADR before official release.
+## Acceptance status
+
+The protected Windows build, simulator exercises (including repeated sales and returns), return display, telemetry reports and isolated telemetry retention/rotation test have been reported successful by the project owner on 2026-12-13. Physical PLUS/T-PLUS acceptance, actual network/load behavior, host database integration and telemetry A/B overhead remain to be verified. No production acceptance is claimed.
+
+Older integration documents describing the internal laboratory API are historical; the Developer Edition guide is the authoritative public contract. Licensing and redistribution terms are to be confirmed by SADR before official release.
