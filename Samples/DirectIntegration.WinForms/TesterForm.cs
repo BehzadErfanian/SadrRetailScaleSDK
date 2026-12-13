@@ -1102,7 +1102,8 @@ namespace SadrRetailScaleSDK.Direct
                 case "saleSourceModel": e.Value = invoice.ScaleModel; break;
                 case "saleFactorNumber": e.Value = invoice.Factor_Number; break;
                 case "saleBarcode": e.Value = invoice.InvoiceType == InvoiceType.CancelInvoice && string.IsNullOrEmpty(invoice.Factor_Barcode) ? "—" : invoice.Factor_Barcode; break;
-                case "saleType": e.Value = invoice.InvoiceType == InvoiceType.CancelInvoice ? "مرجوعی" : "فروش"; break;
+                case "saleType": e.Value = invoice.InvoiceType == InvoiceType.CancelInvoice
+                    ? (invoice.OriginalSaleConfirmed == false ? "مرجوعی (اصل نامشخص)" : "مرجوعی") : "فروش"; break;
                 case "saleTime": e.Value = invoice.Date.ToString("HH:mm:ss"); break;
                 case "saleItems": e.Value = invoice.Records.Count; break;
                 case "saleTotal": e.Value = invoice.InvoiceType == InvoiceType.CancelInvoice ? (object)"نیازمند تطبیق" : invoice.TotalPrice; break;
@@ -1177,7 +1178,9 @@ namespace SadrRetailScaleSDK.Direct
             saleSummary.Text = (isReturn ? "مرجوعی | FID فروش اصلی: " : "شماره رسید: ") + invoice.Factor_Number +
                 " | IP: " + row.Address + " | Session: " + row.SessionId + " | مدل: " + invoice.ScaleModel +
                 " | تاریخ: " + invoice.Date + " | فروشنده: " + invoice.SellerName +
-                (isReturn ? " | مبالغ و مشخصات کالا نیازمند تطبیق با فروش اصلی؛ تخفیف ردیف = سهم تخفیف دستی مرجوعی" :
+                (isReturn ? " | وضعیت اصل فروش: " + (invoice.OriginalSaleConfirmed == true ? "قبلاً منتشر شده" :
+                    invoice.OriginalSaleConfirmed == false ? "تأیید نشده" : "نامشخص") +
+                    " | مبالغ و مشخصات کالا نیازمند تطبیق با فروش اصلی؛ تخفیف ردیف = سهم تخفیف دستی مرجوعی" :
                     " | وزن کل: " + invoice.TotalWeight + " | تخفیف کل: " + invoice.ManualDiscount);
             foreach (var item in invoice.Records)
             {
