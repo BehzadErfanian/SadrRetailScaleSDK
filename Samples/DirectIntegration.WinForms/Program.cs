@@ -24,6 +24,7 @@ namespace SadrRetailScaleSDK.Direct
                     {
                         if (form.Controls.Count == 0) throw new InvalidOperationException("Form initialization failed.");
                         form.VerifySampleGrid();
+                        form.VerifySalesView();
                     }
                     if (typeof(PLU).GetProperty("ItemCode") == null ||
                         typeof(PLU).GetProperty("VirtualCode") != null)
@@ -39,7 +40,7 @@ namespace SadrRetailScaleSDK.Direct
                     var assembly = typeof(SadrScaleManager).Assembly;
                     if (assembly.GetReferencedAssemblies().Any(r => r.Name == "SadrScales.Runtime" || r.Name == "SadrSQLConnection" || r.Name == "SadrLabelScale"))
                         throw new InvalidOperationException("Unexpected application or scale driver dependency.");
-                    File.WriteAllText(args[1], "PASS: Designer initialization, Persian product grid, 140 hotkey mappings, protected public API, listener lifecycle, offline rejection, duplicate connect, cancellation, isolated callbacks and opt-in automatic enrollment. " + assembly.FullName);
+                    File.WriteAllText(args[1], "PASS: Designer initialization, Persian product grid, 140 hotkey mappings, virtual sales filter, protected public API, listener lifecycle, offline rejection, duplicate connect, cancellation, isolated callbacks and opt-in automatic enrollment. " + assembly.FullName);
                     return 0;
                 }
                 catch (Exception ex)
