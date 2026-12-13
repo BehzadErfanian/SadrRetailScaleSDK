@@ -1,10 +1,23 @@
 # Changelog
 
-## Unreleased
+## 1.0.0 RC — 2026-12-13 (not released)
+
+- Public `SadrScaleManager` API, protected Developer DLL pair, internal/public surface separation and hash verification.
+- Explicit and automatic incoming connection admission, status snapshots, retry/cancellation, automatic recovery after first successful authentication, identity checks.
+- Per-device operation guard: duplicate/in-flight calls return state or Busy without a new protocol cycle; combined T-PLUS product/key transfer confirms products before keys.
+- Public WinForms tester, independent hotkey mappings, multi-destination commands, readback, settings, lock, clock, messages and user operations.
+- Complete invoice events, automatic ACK/NoAck option; exact device/FID history and local persistent return staging with original-sale ordering. Host remains responsible for durable business storage and deduplication.
+- Sample consumer projects return events onto original invoice and line IDs; partial/full return status and bounded in-memory history.
+- Passive local telemetry: five-minute RTT/jitter, network and process summaries, command duration/retries, connection failure and recovery; no extra packets or per-invoice telemetry. 5 MiB segments, 50 MiB folder quota and seven-day retention.
+- Protected Windows build and repeated simulator sales/return tests reported successful; telemetry reports and retention smoke passed on the owner's Windows system.
+- Developer guide, physical-device acceptance checklist and local RC packaging script. Hardware/network and host database acceptance remain pending.
+
+## Earlier development history (unreleased)
+
 - Initialized public SDK development for SADR PLUS and T-PLUS only.
 - Added direct .NET Framework 4.8 WinForms integration sample and build/staging scripts.
 - Added Persian initial connection/API/migration and acceptance documentation.
-- Sales acceptance, legacy compatibility implementation, approved engine binaries and hardware verification remain pending.
+- At that stage, acceptance and protected binaries were still pending.
 
 - Moved the direct test form to standard WinForms Designer partial class and resource file; added log export and a protected-library hash gate. Sales acceptance remains pending.
 
@@ -21,3 +34,4 @@
 - محدود کردن نمونه عمومی به گزارش رویدادهای سطح API و حذف ابزار تشخیصی ارتباط داخلی.
 
 - Developer tester: explicit single/multiple/all compatible online scale selection for common writes; confirmation lists target IPs, per-device sequential results and session revalidation. Settings and user operations remain tied to one device. Windows build and multi-device acceptance pending.
+
