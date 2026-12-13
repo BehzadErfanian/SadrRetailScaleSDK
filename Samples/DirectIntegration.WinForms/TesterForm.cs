@@ -1048,6 +1048,19 @@ namespace SadrRetailScaleSDK.Direct
             clearSalesButton_Click(this, EventArgs.Empty);
             if (pendingSales.RowCount != 0 || recentSales.Count != 0)
                 throw new InvalidOperationException("Sale view clear failed.");
+            // A physical return has no new barcode or complete economic values.
+            var returned = new SaleRow("scale-A", first.Address, new Invoice
+            {
+                InvoiceType = InvoiceType.CancelInvoice, Factor_Number = 7,
+                Records = new List<SaleRecord> { new SaleRecord { ID = 2 } }
+            }, "session-A");
+            recentSales.Add(returned);
+            RenderSalesView();
+            if (pendingSales.RowCount != 1 ||
+                Convert.ToString(saleDetails.Rows[0].Cells[0].Value) != "2" ||
+                Convert.ToString(saleDetails.Rows[0].Cells[6].Value) != "—")
+                throw new InvalidOperationException("Physical return reference display failed.");
+            clearSalesButton_Click(this, EventArgs.Empty);
             // Also exercise disposal after switching away from a populated grid.
             recentSales.Add(first); recentSales.Add(second);
             RenderSalesView();
@@ -1088,11 +1101,11 @@ namespace SadrRetailScaleSDK.Direct
                 case "saleDevice": e.Value = row.DeviceId; break;
                 case "saleSourceModel": e.Value = invoice.ScaleModel; break;
                 case "saleFactorNumber": e.Value = invoice.Factor_Number; break;
-                case "saleBarcode": e.Value = invoice.Factor_Barcode; break;
+                case "saleBarcode": e.Value = invoice.InvoiceType == InvoiceType.CancelInvoice && string.IsNullOrEmpty(invoice.Factor_Barcode) ? "—" : invoice.Factor_Barcode; break;
                 case "saleType": e.Value = invoice.InvoiceType == InvoiceType.CancelInvoice ? "مرجوعی" : "فروش"; break;
                 case "saleTime": e.Value = invoice.Date.ToString("HH:mm:ss"); break;
                 case "saleItems": e.Value = invoice.Records.Count; break;
-                case "saleTotal": e.Value = invoice.TotalPrice; break;
+                case "saleTotal": e.Value = invoice.InvoiceType == InvoiceType.CancelInvoice ? (object)"نیازمند تطبیق" : invoice.TotalPrice; break;
             }
         }
 
@@ -1131,7 +1144,8 @@ namespace SadrRetailScaleSDK.Direct
         {
             var caption = "دریافتی: " + total.ToString("N0") + " | نمایش: " + visibleSales.Count.ToString("N0") +
                 " از " + recentSales.Count.ToString("N0") + " | نرخ: " + salesPerSecond.ToString("0.0") +
-                " فاکتور/ثانیه | صف: " + queued + " | حذف اعلان SDK/UI: " + sdkDropped + "/" + uiDropped;
+                " فاکتور/ثانیه | صف: " + queued + " | مرجوعی منتظر اصل فروش: " + (server?.PendingReturnNotifications ?? 0) +
+                " | حذف اعلان SDK/UI: " + sdkDropped + "/" + uiDropped;
             if (salesCount.Text != caption) salesCount.Text = caption;
         }
 
@@ -1159,13 +1173,27 @@ namespace SadrRetailScaleSDK.Direct
             saleDetails.Rows.Clear();
             if (row == null) { saleSummary.Text = "یک فاکتور را انتخاب کنید."; return; }
             var invoice = row.Invoice;
-            saleSummary.Text = "شماره: " + invoice.Factor_Number + " | IP: " + row.Address + " | Session: " + row.SessionId + " | مدل: " + invoice.ScaleModel +
+            bool isReturn = invoice.InvoiceType == InvoiceType.CancelInvoice;
+            saleSummary.Text = (isReturn ? "مرجوعی | FID فروش اصلی: " : "شماره رسید: ") + invoice.Factor_Number +
+                " | IP: " + row.Address + " | Session: " + row.SessionId + " | مدل: " + invoice.ScaleModel +
                 " | تاریخ: " + invoice.Date + " | فروشنده: " + invoice.SellerName +
-                " | وزن کل: " + invoice.TotalWeight + " | تخفیف کل: " + invoice.ManualDiscount;
+                (isReturn ? " | مبالغ و مشخصات کالا نیازمند تطبیق با فروش اصلی؛ تخفیف ردیف = سهم تخفیف دستی مرجوعی" :
+                    " | وزن کل: " + invoice.TotalWeight + " | تخفیف کل: " + invoice.ManualDiscount);
             foreach (var item in invoice.Records)
-                saleDetails.Rows.Add(item.PLU_ID, item.Name, item.Weight, item.Quantity, item.UnitPrice,
-                    item.TotalPrice, item.Tax, item.ItemDiscount, item.Barcode, item.ItemCode);
+            {
+                if (isReturn)
+                    saleDetails.Rows.Add(item.ID, ReturnWireValue(item.PLU_ID), string.IsNullOrEmpty(item.Name) ? "—" : item.Name,
+                        ReturnWireValue(item.Weight), ReturnWireValue(item.Quantity), ReturnWireValue(item.UnitPrice),
+                        ReturnWireValue(item.TotalPrice), ReturnWireValue(item.Tax), item.ItemDiscount, item.Barcode, item.ItemCode);
+                else
+                    saleDetails.Rows.Add(item.ID, item.PLU_ID, item.Name, item.Weight, item.Quantity, item.UnitPrice,
+                        item.TotalPrice, item.Tax, item.ItemDiscount, item.Barcode, item.ItemCode);
+            }
         }
+
+        // A zero economic field on a physical canceled item is not evidence
+        // that the corresponding original sale was free.
+        private static object ReturnWireValue(uint value) { return value == 0 ? (object)"—" : value; }
 
         private sealed class SaleRow
         {
