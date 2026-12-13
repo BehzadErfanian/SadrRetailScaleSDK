@@ -6,6 +6,9 @@ using SadrScaleSDK;
 using System.Net;
 using System.Net.Sockets;
 using System.Threading;
+using System.Collections.Generic;
+using System.Text;
+using System.Diagnostics;
 
 namespace SadrRetailScaleSDK.Direct
 {
@@ -38,10 +41,11 @@ namespace SadrRetailScaleSDK.Direct
                         throw new InvalidOperationException("Persian test product fixtures are invalid.");
                     VerifyPublicLifecycle();
                     VerifyAutomaticEnrollment();
+                    VerifyDurableReturnOrdering();
                     var assembly = typeof(SadrScaleManager).Assembly;
                     if (assembly.GetReferencedAssemblies().Any(r => r.Name == "SadrScales.Runtime" || r.Name == "SadrSQLConnection" || r.Name == "SadrLabelScale"))
                         throw new InvalidOperationException("Unexpected application or scale driver dependency.");
-                    File.WriteAllText(args[1], "PASS: Designer initialization, Persian product grid, 140 hotkey mappings, virtual sales filter, connection target selection, protected public API, listener lifecycle, offline rejection, duplicate connect, cancellation, isolated callbacks and opt-in automatic enrollment. " + assembly.FullName);
+                    File.WriteAllText(args[1], "PASS: Designer initialization, Persian product grid, 140 hotkey mappings, virtual sales filter, connection target selection, protected public API, listener lifecycle, offline rejection, duplicate connect, cancellation, isolated callbacks, opt-in automatic enrollment and durable return ordering. " + assembly.FullName);
                     return 0;
                 }
                 catch (Exception ex)
@@ -155,6 +159,144 @@ namespace SadrRetailScaleSDK.Direct
                 }
                 finally { manager.Close(); }
             }
+        }
+        private static void VerifyDurableReturnOrdering()
+        {
+            var probe = new TcpListener(IPAddress.Loopback, 0);
+            probe.Start();
+            int port = ((IPEndPoint)probe.LocalEndpoint).Port;
+            probe.Stop();
+            string id = Guid.NewGuid().ToString("N");
+            var published = new List<string>();
+            using (var manager = new SadrScaleManager { Port = port, AutoConnectEnabled = true, ErrorLogEnabled = false })
+            {
+                manager.InvoiceReceived += (scale, invoice) =>
+                {
+                    if (scale.DeviceId != id) return;
+                    lock (published) published.Add(invoice.InvoiceType == InvoiceType.CancelInvoice
+                        ? "R" + invoice.Factor_Number + ":" + invoice.OriginalSaleConfirmed
+                        : "S" + invoice.Factor_Number);
+                };
+                manager.Open();
+                using (var peer = new SmokeScalePeer(port, id))
+                {
+                    peer.Authenticate(manager);
+                    peer.SendSale(ReturnRecord(3, 0, 105, 1) + ReturnRecord(4, 1, 105, 0) +
+                        ReturnRecord(5, 0, 105, 0), "105,105,105,");
+                    // Partial return 106 is acknowledged before process-lifecycle restart.
+                    peer.SendSale(ReturnRecord(3, 0, 106, 1), "106,");
+                    peer.SendSale(SalePacket(901, "25001000000106"), "901,901,901,");
+                    if (!SpinWait.SpinUntil(() => { lock (published) return published.Count >= 1; }, 4000))
+                        throw new InvalidOperationException("Original sale callback did not arrive.");
+                    lock (published)
+                        if (published.Count != 1 || published[0] != "S901")
+                            throw new InvalidOperationException("A larger FID incorrectly released an unknown original.");
+                    if (!SpinWait.SpinUntil(() =>
+                    {
+                        List<uint> fids;
+                        return manager.GetPendingReturnReferences().TryGetValue(id, out fids) && fids.Contains(105);
+                    }, 2000)) throw new InvalidOperationException("Complete return not deferred.");
+                    manager.Close();
+                }
+                manager.Open();
+                using (var peer = new SmokeScalePeer(port, id))
+                {
+                    peer.Authenticate(manager);
+                    // Reconstruct the ACKed partial after reopen; original FID 106
+                    // must be recognized from the persisted history (receipt was 901).
+                    peer.SendSale(ReturnRecord(4, 1, 106, 0) + ReturnRecord(5, 0, 106, 0), "106,106,");
+                    if (!SpinWait.SpinUntil(() => { lock (published) return published.Count >= 2; }, 4000))
+                        throw new InvalidOperationException("Recovered partial or delivered FID history not released.");
+                    peer.SendSale(SalePacket(900, "25001000000105"), "900,900,900,");
+                    if (!SpinWait.SpinUntil(() => { lock (published) return published.Count >= 4; }, 4000))
+                        throw new InvalidOperationException("Recovered deferred return was not released.");
+                    lock (published)
+                        if (!published.SequenceEqual(new[] { "S901", "R106:True", "S900", "R105:True" }))
+                            throw new InvalidOperationException("Sale/return ordering mismatch: " + string.Join(",", published));
+                }
+                manager.Close();
+            }
+        }
+
+        private static string WireRecord(int type, int line, int plu, int quantity, int price, int total,
+            string name, int receipt, string barcode)
+        {
+            return string.Join("\t", new[] { type.ToString(), line.ToString(), plu.ToString(), "0",
+                quantity.ToString(), price.ToString(), total.ToString(), name, "", receipt.ToString(),
+                barcode, "0", "0", "0", "1405:9:22:12:0:0" }) + "\n";
+        }
+        private static string ReturnRecord(int type, int line, int fid, int count)
+        { return WireRecord(type, line, 0, count, 0, 0, "", fid, ""); }
+        private static string SalePacket(int receipt, string barcode)
+        {
+            return WireRecord(1, 0, 0, 1, 0, 100, "Operator", receipt, barcode) +
+                WireRecord(0, 1, 1, 1, 100, 100, "Product", receipt, "1") +
+                WireRecord(2, 0, 0, 0, 0, 0, "", receipt, barcode);
+        }
+
+        private sealed class SmokeScalePeer : IDisposable
+        {
+            private readonly TcpClient client;
+            private readonly NetworkStream stream;
+            private readonly string id;
+            private string buffer = "";
+            internal SmokeScalePeer(int port, string id)
+            {
+                this.id = id;
+                client = new TcpClient();
+                client.NoDelay = true;
+                client.Connect(IPAddress.Loopback, port);
+                stream = client.GetStream();
+                stream.WriteTimeout = 2000;
+            }
+            private void Send(int key, string value)
+            {
+                byte[] bytes = Encoding.ASCII.GetBytes("*~~key=" + key + "~value=" + value + "~~*");
+                stream.Write(bytes, 0, bytes.Length);
+            }
+            internal void Authenticate(SadrScaleManager manager)
+            {
+                WaitFrame(1, "Connect");
+                Send(20, "u=root,p=12345678,id=" + id + ",name=PLUS,upgrademode=0");
+                WaitFrame(2, "");
+                Send(2, "");
+                if (!SpinWait.SpinUntil(() => manager.GetConnectionState(IPAddress.Loopback).IsConnected, 4000))
+                    throw new InvalidOperationException("Return smoke scale did not authenticate.");
+            }
+            internal void SendSale(string value, string ack)
+            {
+                Send(11, value);
+                WaitFrame(4, ack);
+            }
+            private void WaitFrame(int expectedKey, string expectedValue)
+            {
+                var timer = Stopwatch.StartNew();
+                byte[] bytes = new byte[4096];
+                while (timer.ElapsedMilliseconds < 5000)
+                {
+                    if (stream.DataAvailable)
+                    {
+                        int count = stream.Read(bytes, 0, bytes.Length);
+                        if (count == 0) throw new IOException("Return smoke socket closed.");
+                        buffer += Encoding.ASCII.GetString(bytes, 0, count);
+                    }
+                    int start = buffer.IndexOf("*~~key=", StringComparison.Ordinal);
+                    int end = start < 0 ? -1 : buffer.IndexOf("~~*", start + 7, StringComparison.Ordinal);
+                    if (end < 0) { Thread.Sleep(10); continue; }
+                    string frame = buffer.Substring(start + 7, end - start - 7);
+                    buffer = buffer.Substring(end + 3);
+                    int separator = frame.IndexOf("~value=", StringComparison.Ordinal);
+                    int key;
+                    if (separator < 0 || !int.TryParse(frame.Substring(0, separator), out key)) continue;
+                    string value = frame.Substring(separator + 7);
+                    if (key == expectedKey && value == expectedValue) return;
+                    if (key == 1 && value == "isAlive") Send(3, "Command Nothing");
+                    if (key == 8) Send(8, value == "End" ? "Confirm" : "Data");
+                    if (key == 100) throw new InvalidOperationException("Return smoke device error: " + value);
+                }
+                throw new TimeoutException("Return smoke did not receive key " + expectedKey + " value " + expectedValue);
+            }
+            public void Dispose() { client.Close(); }
         }
     }
 }
