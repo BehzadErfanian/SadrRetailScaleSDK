@@ -39,6 +39,7 @@ namespace SadrRetailScaleSDK.Direct
         private long rateBaselineTicks = System.Diagnostics.Stopwatch.GetTimestamp();
         private double salesPerSecond;
         private bool salesViewDirty;
+        private bool syncingConnectionAddress, connectionAddressEdited;
 
         public TesterForm()
         {
@@ -51,6 +52,21 @@ namespace SadrRetailScaleSDK.Direct
             retryButton = AddAction("تلاش مجدد", async () => await RequestConnection(true));
             cancelButton = AddAction("لغو اتصال اولیه", () => { CancelInitial(); return Task.CompletedTask; });
             duplicateButton = AddAction("تست دو درخواست هم‌زمان (خواندن کالا)", TestDuplicate);
+            ip.TextChanged += (s, e) =>
+            {
+                if (syncingConnectionAddress) return;
+                connectionAddressEdited = true;
+                UpdateConnectionState();
+            };
+            // Clicking even the already-current cell restores the selected IP.
+            devices.CellClick += (s, e) =>
+            {
+                if (e.RowIndex >= 0 && !refreshingDevices) SyncConnectionAddressFromRow();
+            };
+            apiTips.SetToolTip(ip, "با انتخاب ردیف، IP مقصد اتصال تغییر می‌کند؛ برای اتصال، تلاش مجدد، لغو یا قطع ارتباط می‌توانید IP را دستی عوض کنید.");
+            apiTips.SetToolTip(disconnectButton, "Disconnect(IPAddress) — مقصد همان IP نمایش‌داده‌شده در کادر اتصال است.");
+            apiTips.SetToolTip(retryButton, "ReconnectAsync — مقصد همان IP کادر اتصال است.");
+            apiTips.SetToolTip(cancelButton, "لغو فقط درخواست اولیه دستی در حال انتظار برای IP کادر اتصال.");
         }
 
         private Button AddAction(string title, Func<Task> action)
@@ -123,8 +139,35 @@ namespace SadrRetailScaleSDK.Direct
         private void sampleKeysButton_Click(object sender, EventArgs e) => LoadSampleKeys();
         private void devices_CurrentCellChanged(object sender, EventArgs e)
         {
-            if (refreshingDevices) return;
+            if (refreshingDevices || retryButton == null) return;
+            SyncConnectionAddressFromRow();
             InvalidateSnapshots(); UpdateConnectionState();
+        }
+
+        private void SyncConnectionAddressFromRow()
+        {
+            var row = SelectedDeviceRow;
+            if (row == null || row.Address == null) return;
+            syncingConnectionAddress = true;
+            try
+            {
+                ip.Text = row.Address.ToString();
+                connectionAddressEdited = false;
+            }
+            finally { syncingConnectionAddress = false; }
+            UpdateConnectionState();
+        }
+
+        private void SelectConnectionRow(IPAddress address)
+        {
+            foreach (DataGridViewRow grid in devices.Rows)
+            {
+                var item = grid.Tag as DeviceRow;
+                if (item == null || !Equals(item.Address, address)) continue;
+                if (devices.CurrentRow != grid) devices.CurrentCell = grid.Cells[0];
+                SyncConnectionAddressFromRow();
+                break;
+            }
         }
 
         private void LoadSampleProducts()
@@ -138,6 +181,37 @@ namespace SadrRetailScaleSDK.Direct
         }
 
         // Exercise the exact editable grid -> public PLU mapping without sending anything.
+        internal void VerifyConnectionTargetSelection()
+        {
+            var original = ip.Text;
+            var first = IPAddress.Parse("192.0.2.10");
+            var second = IPAddress.Parse("192.0.2.11");
+            var manual = IPAddress.Parse("192.0.2.12");
+            refreshingDevices = true;
+            try
+            {
+                int a = devices.Rows.Add();
+                devices.Rows[a].Tag = new DeviceRow { Address = first };
+                int b = devices.Rows.Add();
+                devices.Rows[b].Tag = new DeviceRow { Address = second };
+            }
+            finally { refreshingDevices = false; }
+            SelectConnectionRow(first);
+            if (!Equals(EnteredAddress(), first)) throw new InvalidOperationException("First row did not set connection target.");
+            devices.CurrentCell = devices.Rows[1].Cells[0];
+            if (!Equals(EnteredAddress(), second)) throw new InvalidOperationException("Selected row did not set connection target.");
+            ip.Text = manual.ToString();
+            UpdateConnectionState();
+            if (!Equals(EnteredAddress(), manual)) throw new InvalidOperationException("Manual address was overwritten by refresh.");
+            SyncConnectionAddressFromRow();
+            if (!Equals(EnteredAddress(), second)) throw new InvalidOperationException("Reselecting the row did not restore its address.");
+            refreshingDevices = true;
+            try { devices.Rows.Clear(); }
+            finally { refreshingDevices = false; }
+            ip.Text = original;
+            connectionAddressEdited = false;
+        }
+
         internal void VerifySampleGrid()
         {
             LoadSampleProducts();
@@ -215,8 +289,17 @@ namespace SadrRetailScaleSDK.Direct
             bool tplus = connected && string.Equals(row.Status.Model, "T-PLUS", StringComparison.OrdinalIgnoreCase);
             startButton.Enabled = !running && !stopping; stopButton.Enabled = running;
             port.Enabled = salesMode.Enabled = connectionMode.Enabled = autoConnect.Enabled = !running && !stopping;
-            connectButton.Enabled = retryButton.Enabled = cancelButton.Enabled = running;
-            disconnectButton.Enabled = running && row != null;
+            IPAddress targetAddress;
+            bool validTarget = TryEnteredAddress(out targetAddress);
+            var targetState = running && validTarget ? server.GetConnectionState(targetAddress) : null;
+            bool pendingInitial = running && validTarget && connecting.ContainsKey(targetAddress);
+            // Keep Connect callable for repeated-request testing. Retry is only
+            // meaningful while not connected; cancellation is for owned initial attempts.
+            connectButton.Enabled = running && validTarget;
+            retryButton.Enabled = running && validTarget && targetState?.IsConnected != true;
+            cancelButton.Enabled = pendingInitial && targetState?.IsConnected != true;
+            disconnectButton.Enabled = running && validTarget && (pendingInitial ||
+                (targetState != null && targetState.State != ScaleConnectionState.NotConnected));
             duplicateButton.Enabled = running && row != null && !batchRunning && !selectingTargets;
             bool hasOnline = running && devices.Rows.Cast<DataGridViewRow>().Any(x => ((DeviceRow)x.Tag)?.Status?.IsConnected == true);
             bool hasTplus = running && devices.Rows.Cast<DataGridViewRow>().Any(x =>
@@ -317,11 +400,16 @@ namespace SadrRetailScaleSDK.Direct
             finally { stopping = false; UpdateConnectionState(); }
         }
         private async void connectButton_Click(object sender, EventArgs e) => await RunAsync(() => RequestConnection(false));
+        private bool TryEnteredAddress(out IPAddress address)
+        {
+            return IPAddress.TryParse(ip.Text.Trim(), out address) &&
+                address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork;
+        }
+
         private IPAddress EnteredAddress()
         {
             IPAddress address;
-            if (!IPAddress.TryParse(ip.Text.Trim(), out address) || address.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork)
-                throw new ArgumentException("IPv4 معتبر وارد کنید.");
+            if (!TryEnteredAddress(out address)) throw new ArgumentException("IPv4 معتبر وارد کنید.");
             return address;
         }
         private async Task RequestConnection(bool retry)
@@ -329,6 +417,7 @@ namespace SadrRetailScaleSDK.Direct
             var current = server ?? throw new InvalidOperationException("ابتدا SDK را باز کنید.");
             var address = EnteredAddress();
             EnsureRow(address);
+            SelectConnectionRow(address);
             CancellationTokenSource source;
             bool owner = !connecting.TryGetValue(address, out source);
             if (owner) { source = new CancellationTokenSource(); connecting[address] = source; }
@@ -336,6 +425,7 @@ namespace SadrRetailScaleSDK.Direct
             {
                 var task = retry ? current.ReconnectAsync(address, source.Token) : current.ConnectAsync(address, source.Token);
                 WriteLog((retry ? "ReconnectAsync" : "ConnectAsync") + " | " + address + " | Immediate=" + task.IsCompleted);
+                UpdateConnectionState();
                 var result = await task;
                 if (!ReferenceEquals(server, current) || closing) return;
                 ApplyStatus(result);
@@ -354,14 +444,23 @@ namespace SadrRetailScaleSDK.Direct
         private void CancelInitial()
         {
             CancellationTokenSource source;
-            if (connecting.TryGetValue(EnteredAddress(), out source)) source.Cancel();
-            else WriteLog("No initial connection pending for this IP.");
+            var address = EnteredAddress();
+            if (connecting.TryGetValue(address, out source))
+            {
+                SelectConnectionRow(address);
+                source.Cancel();
+                WriteLog("Cancel initial connection: " + address);
+            }
+            else WriteLog("No initial connection pending for this IP: " + address);
         }
         private void disconnectButton_Click(object sender, EventArgs e) => Run(() =>
         {
-            if (server == null || SelectedDeviceRow == null) return;
-            var state = server.Disconnect(SelectedDeviceRow.Address); ApplyStatus(state);
-            WriteLog("Disconnect: " + state.State + " | " + state.Reason);
+            if (server == null) return;
+            var address = EnteredAddress();
+            SelectConnectionRow(address);
+            var state = server.Disconnect(address); ApplyStatus(state);
+            WriteLog("Disconnect: " + address + " | " + state.State + " | " + state.Reason);
+            UpdateConnectionState();
         });
 
         private DeviceRow EnsureRow(IPAddress address)
@@ -372,6 +471,10 @@ namespace SadrRetailScaleSDK.Direct
             refreshingDevices = true;
             try { int n = devices.Rows.Add(); devices.Rows[n].Tag = item; RenderRow(devices.Rows[n], item); if (devices.Rows.Count == 1) devices.CurrentCell = devices.Rows[n].Cells[0]; }
             finally { refreshingDevices = false; }
+            // The initial automatic selection is useful, but must never
+            // overwrite an IP the operator is currently typing.
+            if (devices.Rows.Count == 1 && !connectionAddressEdited && SelectedDeviceRow == item)
+                SyncConnectionAddressFromRow();
             return item;
         }
         private void ApplyStatus(ScaleConnectionStatus status)
