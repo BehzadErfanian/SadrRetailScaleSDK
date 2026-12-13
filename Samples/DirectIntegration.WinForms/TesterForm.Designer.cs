@@ -67,6 +67,9 @@ namespace SadrRetailScaleSDK.Direct
         private Label salesCount;
         private Button clearSalesButton;
         private DataGridView pendingSales;
+        private DataGridViewTextBoxColumn saleSourceAddress;
+        private DataGridViewTextBoxColumn saleSourceModel;
+        private DataGridViewTextBoxColumn saleFactorNumber;
         private DataGridViewTextBoxColumn saleDevice;
         private DataGridViewTextBoxColumn saleBarcode;
         private DataGridViewTextBoxColumn saleType;
@@ -169,6 +172,7 @@ namespace SadrRetailScaleSDK.Direct
 
         protected override void Dispose(bool disposing)
         {
+            if (disposing) ReleaseSalesView();
             if (disposing && components != null) components.Dispose();
             if (disposing && saveLogDialog != null) saveLogDialog.Dispose();
             base.Dispose(disposing);
@@ -236,6 +240,9 @@ namespace SadrRetailScaleSDK.Direct
             this.salesCount = new Label();
             this.clearSalesButton = new Button();
             this.pendingSales = new DataGridView();
+            this.saleSourceAddress = new DataGridViewTextBoxColumn();
+            this.saleSourceModel = new DataGridViewTextBoxColumn();
+            this.saleFactorNumber = new DataGridViewTextBoxColumn();
             this.saleDevice = new DataGridViewTextBoxColumn();
             this.saleBarcode = new DataGridViewTextBoxColumn();
             this.saleType = new DataGridViewTextBoxColumn();
@@ -724,7 +731,9 @@ namespace SadrRetailScaleSDK.Direct
             this.pendingSales.ReadOnly = true;
             this.pendingSales.MultiSelect = false;
             this.pendingSales.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
-            this.pendingSales.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
+            this.pendingSales.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.None;
+            this.pendingSales.AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.None;
+            this.pendingSales.VirtualMode = true;
             this.pendingSales.EnableHeadersVisualStyles = false;
             this.pendingSales.ColumnHeadersHeight = 36;
             this.pendingSales.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
@@ -739,17 +748,38 @@ namespace SadrRetailScaleSDK.Direct
             this.pendingSales.DefaultCellStyle.SelectionBackColor = Color.FromArgb(218, 232, 247);
             this.pendingSales.DefaultCellStyle.SelectionForeColor = Color.FromArgb(25, 47, 76);
             this.pendingSales.AlternatingRowsDefaultCellStyle.BackColor = Color.FromArgb(248, 250, 252);
+            this.saleSourceAddress.Name = "saleSourceAddress";
+            this.saleSourceAddress.HeaderText = "IP ترازو";
+            this.saleSourceAddress.Width = 125;
+            this.saleSourceAddress.SortMode = DataGridViewColumnSortMode.NotSortable;
+            this.saleSourceAddress.ReadOnly = true;
+            this.saleSourceAddress.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleCenter;
+            this.pendingSales.Columns.Add(this.saleSourceAddress);
             this.saleDevice.Name = "saleDevice";
             this.saleDevice.HeaderText = "شناسه ترازو";
-            this.saleDevice.FillWeight = 105F;
+            this.saleDevice.Width = 125;
             this.saleDevice.MinimumWidth = 100;
             this.saleDevice.SortMode = DataGridViewColumnSortMode.NotSortable;
             this.saleDevice.ReadOnly = false;
             this.saleDevice.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleCenter;
             this.pendingSales.Columns.Add(this.saleDevice);
+            this.saleSourceModel.Name = "saleSourceModel";
+            this.saleSourceModel.HeaderText = "مدل";
+            this.saleSourceModel.Width = 80;
+            this.saleSourceModel.SortMode = DataGridViewColumnSortMode.NotSortable;
+            this.saleSourceModel.ReadOnly = true;
+            this.saleSourceModel.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleCenter;
+            this.pendingSales.Columns.Add(this.saleSourceModel);
+            this.saleFactorNumber.Name = "saleFactorNumber";
+            this.saleFactorNumber.HeaderText = "شماره فاکتور";
+            this.saleFactorNumber.Width = 100;
+            this.saleFactorNumber.SortMode = DataGridViewColumnSortMode.NotSortable;
+            this.saleFactorNumber.ReadOnly = true;
+            this.saleFactorNumber.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleCenter;
+            this.pendingSales.Columns.Add(this.saleFactorNumber);
             this.saleBarcode.Name = "saleBarcode";
             this.saleBarcode.HeaderText = "بارکد فاکتور";
-            this.saleBarcode.FillWeight = 115F;
+            this.saleBarcode.Width = 135;
             this.saleBarcode.MinimumWidth = 110;
             this.saleBarcode.SortMode = DataGridViewColumnSortMode.NotSortable;
             this.saleBarcode.ReadOnly = false;
@@ -757,7 +787,7 @@ namespace SadrRetailScaleSDK.Direct
             this.pendingSales.Columns.Add(this.saleBarcode);
             this.saleType.Name = "saleType";
             this.saleType.HeaderText = "نوع";
-            this.saleType.FillWeight = 65F;
+            this.saleType.Width = 75;
             this.saleType.MinimumWidth = 65;
             this.saleType.SortMode = DataGridViewColumnSortMode.NotSortable;
             this.saleType.ReadOnly = false;
@@ -765,7 +795,7 @@ namespace SadrRetailScaleSDK.Direct
             this.pendingSales.Columns.Add(this.saleType);
             this.saleTime.Name = "saleTime";
             this.saleTime.HeaderText = "ساعت";
-            this.saleTime.FillWeight = 70F;
+            this.saleTime.Width = 85;
             this.saleTime.MinimumWidth = 70;
             this.saleTime.SortMode = DataGridViewColumnSortMode.NotSortable;
             this.saleTime.ReadOnly = false;
@@ -773,7 +803,7 @@ namespace SadrRetailScaleSDK.Direct
             this.pendingSales.Columns.Add(this.saleTime);
             this.saleItems.Name = "saleItems";
             this.saleItems.HeaderText = "اقلام";
-            this.saleItems.FillWeight = 55F;
+            this.saleItems.Width = 60;
             this.saleItems.MinimumWidth = 55;
             this.saleItems.SortMode = DataGridViewColumnSortMode.NotSortable;
             this.saleItems.ReadOnly = false;
@@ -781,7 +811,7 @@ namespace SadrRetailScaleSDK.Direct
             this.pendingSales.Columns.Add(this.saleItems);
             this.saleTotal.Name = "saleTotal";
             this.saleTotal.HeaderText = "مبلغ کل";
-            this.saleTotal.FillWeight = 105F;
+            this.saleTotal.Width = 125;
             this.saleTotal.MinimumWidth = 90;
             this.saleTotal.SortMode = DataGridViewColumnSortMode.NotSortable;
             this.saleTotal.ReadOnly = false;
