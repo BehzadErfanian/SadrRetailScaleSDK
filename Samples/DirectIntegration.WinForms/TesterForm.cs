@@ -32,6 +32,15 @@ namespace SadrRetailScaleSDK.Direct
         private ComboBox salesScaleFilter;
         private readonly List<SaleRow> recentSales = new List<SaleRow>();
         private readonly List<SaleRow> visibleSales = new List<SaleRow>();
+        // Sample consumer storage, deliberately independent of the SDK and
+        // the 2,000 visible rows. Real applications use their own database.
+        private const int MaximumRememberedSales = 50000, MaximumUnmatchedReturns = 8192;
+        private readonly Dictionary<string, SaleRow> salesByFid = new Dictionary<string, SaleRow>(StringComparer.OrdinalIgnoreCase);
+        private readonly Queue<string> rememberedSaleOrder = new Queue<string>();
+        private readonly Dictionary<string, HashSet<uint>> unmatchedReturns = new Dictionary<string, HashSet<uint>>(StringComparer.OrdinalIgnoreCase);
+        private int unmatchedLineCount;
+        private long unresolvedReturnErrors;
+        private int shownSaleRevision = -1;
         private readonly HashSet<string> seenSaleAddresses = new HashSet<string>(StringComparer.Ordinal);
         private const string AllSalesAddresses = "همه ترازوها";
         private SaleRow shownSale;
@@ -525,7 +534,8 @@ namespace SadrRetailScaleSDK.Direct
             }
             if (sales.Count > 0)
             {
-                recentSales.AddRange(sales);
+                foreach (var row in sales)
+                    ApplyInvoiceEvent(row);
                 if (recentSales.Count > MaximumDisplayedSales)
                     recentSales.RemoveRange(0, recentSales.Count - MaximumDisplayedSales);
                 foreach (var row in sales)
@@ -1052,23 +1062,159 @@ namespace SadrRetailScaleSDK.Direct
             clearSalesButton_Click(this, EventArgs.Empty);
             if (pendingSales.RowCount != 0 || recentSales.Count != 0)
                 throw new InvalidOperationException("Sale view clear failed.");
-            // A physical return has no new barcode or complete economic values.
+            // Test exact DeviceId + barcode FID and original line ID matching,
+            // including a receipt that differs from FID and a late original.
+            var original = new SaleRow("scale-A", first.Address, new Invoice
+            {
+                InvoiceType = InvoiceType.SaleInvoice, Factor_Number = 901, Factor_Barcode = "25001000000007",
+                TotalPrice = 300, Records = new List<SaleRecord> {
+                    new SaleRecord { ID = 1, PLU_ID = 5, Name = "کالا اول", TotalPrice = 100 },
+                    new SaleRecord { ID = 2, PLU_ID = 5, Name = "کالا دوم", TotalPrice = 200 } }
+            }, "session-A");
+            var other = new SaleRow("scale-B", second.Address, new Invoice
+            {
+                InvoiceType = InvoiceType.SaleInvoice, Factor_Number = 902, Factor_Barcode = "25001000000007",
+                Records = new List<SaleRecord> { new SaleRecord { ID = 2, PLU_ID = 5 } }
+            }, "session-B");
             var returned = new SaleRow("scale-A", first.Address, new Invoice
             {
                 InvoiceType = InvoiceType.CancelInvoice, Factor_Number = 7,
-                Records = new List<SaleRecord> { new SaleRecord { ID = 2 } }
+                Records = new List<SaleRecord> { new SaleRecord { ID = 2, RecordType = RecordType.CanceledItem } }
             }, "session-A");
-            recentSales.Add(returned);
+            ApplyInvoiceEvent(other);
+            ApplyInvoiceEvent(returned);
+            if (recentSales.Count != 1 || unmatchedLineCount != 1 || other.ReturnedLineIds.Count != 0)
+                throw new InvalidOperationException("Unknown original return was incorrectly displayed or matched.");
+            ApplyInvoiceEvent(original);
+            ApplyInvoiceEvent(returned);
             RenderSalesView();
-            if (pendingSales.RowCount != 1 ||
-                Convert.ToString(saleDetails.Rows[0].Cells[0].Value) != "2" ||
-                Convert.ToString(saleDetails.Rows[0].Cells[6].Value) != "—")
-                throw new InvalidOperationException("Physical return reference display failed.");
+            if (pendingSales.RowCount != 2 || original.ReturnStatus != "مرجوعی جزئی" ||
+                unmatchedLineCount != 0 || original.ReturnedLineIds.Count != 1 ||
+                Convert.ToString(saleDetails.Rows[1].Cells["lineReturnStatus"].Value) != "مرجوع شد" ||
+                Convert.ToString(saleDetails.Rows[0].Cells["lineReturnStatus"].Value) != "مرجوع نشده" ||
+                Convert.ToString(saleDetails.Rows[1].Cells["lineName"].Value) != "کالا دوم" ||
+                original.Invoice.TotalPrice != 300)
+                throw new InvalidOperationException("Original sale partial return projection failed.");
+            returned.Invoice.Records[0].ID = 1;
+            ApplyInvoiceEvent(returned);
+            RenderSalesView();
+            if (pendingSales.RowCount != 2 || original.ReturnStatus != "مرجوع شد" ||
+                Convert.ToString(saleDetails.Rows[0].Cells["lineReturnStatus"].Value) != "مرجوع شد")
+                throw new InvalidOperationException("Full return or selected-grid refresh failed.");
             clearSalesButton_Click(this, EventArgs.Empty);
             // Also exercise disposal after switching away from a populated grid.
             recentSales.Add(first); recentSales.Add(second);
             RenderSalesView();
             tabs.SelectedTab = devicePage;
+        }
+
+        // The original sale FID is encoded in the sale barcode, NOT the receipt
+        // number. For a return, Factor_Number refers directly to that FID.
+        private static uint OriginalFid(Invoice invoice)
+        {
+            if (invoice.InvoiceType == InvoiceType.CancelInvoice) return invoice.Factor_Number;
+            string barcode = invoice.Factor_Barcode ?? "";
+            int prefix, scale, fid;
+            if (barcode.Length < 2 || !int.TryParse(barcode.Substring(0, 2), NumberStyles.None, CultureInfo.InvariantCulture, out prefix))
+                return 0;
+            int scaleOffset = prefix == 25 ? 3 : 0;
+            int fidOffset = prefix == 25 ? 5 : 2;
+            int fidLength = prefix == 25 ? 9 : 11;
+            return barcode.Length >= fidOffset + fidLength &&
+                int.TryParse(barcode.Substring(scaleOffset, 2), NumberStyles.None, CultureInfo.InvariantCulture, out scale) &&
+                int.TryParse(barcode.Substring(fidOffset, fidLength), NumberStyles.None, CultureInfo.InvariantCulture, out fid) && fid > 0
+                ? (uint)fid : 0;
+        }
+
+        private static string SaleKey(SaleRow row)
+        {
+            uint fid = OriginalFid(row.Invoice);
+            if (fid == 0 || string.IsNullOrWhiteSpace(row.DeviceId) || row.DeviceId == "?") return null;
+            return row.DeviceId.Trim() + ":" + fid.ToString(CultureInfo.InvariantCulture);
+        }
+
+        // Example for SDK consumers: insert the original invoice once using
+        // DeviceId + stable FID. A return is an UPDATE of the referenced line,
+        // not a new empty sale. This runs on the UI thread, not the SDK callback.
+        private void ApplyInvoiceEvent(SaleRow incoming)
+        {
+            string key = SaleKey(incoming);
+            if (incoming.Invoice.InvoiceType == InvoiceType.CancelInvoice)
+            {
+                var ids = incoming.Invoice.Records.Where(x => x.RecordType == RecordType.CanceledItem)
+                    .Select(x => x.ID).Distinct().ToArray();
+                SaleRow original;
+                if (key != null && salesByFid.TryGetValue(key, out original))
+                {
+                    ApplyReturnedLines(original, ids);
+                    return;
+                }
+                // Original can predate this tester session or arrive later.
+                // Keep unresolved references observable rather than fabricate
+                // rows, prices or a match based on PLU/IP/receipt number.
+                if (key == null || ids.Length == 0)
+                {
+                    unresolvedReturnErrors++;
+                    return;
+                }
+                HashSet<uint> waiting;
+                if (!unmatchedReturns.TryGetValue(key, out waiting))
+                    waiting = new HashSet<uint>();
+                foreach (uint id in ids)
+                {
+                    if (waiting.Contains(id)) continue;
+                    if (unmatchedLineCount >= MaximumUnmatchedReturns) { unresolvedReturnErrors++; continue; }
+                    waiting.Add(id);
+                    unmatchedLineCount++;
+                }
+                if (waiting.Count > 0) unmatchedReturns[key] = waiting;
+                return;
+            }
+
+            SaleRow existing;
+            if (key != null && salesByFid.TryGetValue(key, out existing)) return;
+            if (key != null)
+            {
+                if (salesByFid.Count >= MaximumRememberedSales)
+                    salesByFid.Remove(rememberedSaleOrder.Dequeue());
+                salesByFid.Add(key, incoming);
+                rememberedSaleOrder.Enqueue(key);
+            }
+            recentSales.Add(incoming);
+            HashSet<uint> pendingIds;
+            if (key != null && unmatchedReturns.TryGetValue(key, out pendingIds))
+            {
+                unmatchedReturns.Remove(key);
+                unmatchedLineCount -= pendingIds.Count;
+                ApplyReturnedLines(incoming, pendingIds);
+            }
+        }
+
+        private void ApplyReturnedLines(SaleRow original, IEnumerable<uint> lineIds)
+        {
+            bool changed = false;
+            foreach (uint id in lineIds)
+            {
+                // CanceledItem.ID identifies the original sale line. Do not
+                // guess if a malformed/legacy sale has ambiguous wire IDs.
+                int matches = original.Invoice.Records.Count(item => item.ID == id);
+                if (matches != 1) { unresolvedReturnErrors++; continue; }
+                if (original.ReturnedLineIds.Add(id)) changed = true;
+            }
+            if (!changed) return; // Repeat return events are idempotent.
+            original.Revision++;
+            // An older invoice may have left the visible window. Bring it back
+            // with its original values rather than create a separate return row.
+            if (!recentSales.Contains(original)) recentSales.Add(original);
+        }
+
+        private void ClearSaleHistory()
+        {
+            salesByFid.Clear();
+            rememberedSaleOrder.Clear();
+            unmatchedReturns.Clear();
+            unmatchedLineCount = 0;
+            unresolvedReturnErrors = 0;
         }
 
         private bool salesViewReleased;
@@ -1092,6 +1238,7 @@ namespace SadrRetailScaleSDK.Direct
             shownSale = null;
             visibleSales.Clear();
             recentSales.Clear();
+            ClearSaleHistory();
         }
 
         private void PendingSales_CellValueNeeded(object sender, DataGridViewCellValueEventArgs e)
@@ -1104,13 +1251,12 @@ namespace SadrRetailScaleSDK.Direct
                 case "saleSourceAddress": e.Value = row.Address; break;
                 case "saleDevice": e.Value = row.DeviceId; break;
                 case "saleSourceModel": e.Value = invoice.ScaleModel; break;
-                case "saleFactorNumber": e.Value = invoice.Factor_Number; break;
-                case "saleBarcode": e.Value = invoice.InvoiceType == InvoiceType.CancelInvoice && string.IsNullOrEmpty(invoice.Factor_Barcode) ? "—" : invoice.Factor_Barcode; break;
-                case "saleType": e.Value = invoice.InvoiceType == InvoiceType.CancelInvoice
-                    ? (invoice.OriginalSaleConfirmed == false ? "مرجوعی (اصل نامشخص)" : "مرجوعی") : "فروش"; break;
+                case "saleFactorNumber": e.Value = OriginalFid(invoice) == 0 ? (object)"—" : OriginalFid(invoice); break;
+                case "saleBarcode": e.Value = invoice.Factor_Barcode; break;
+                case "saleType": e.Value = row.ReturnStatus; break;
                 case "saleTime": e.Value = invoice.Date.ToString("HH:mm:ss"); break;
                 case "saleItems": e.Value = invoice.Records.Count; break;
-                case "saleTotal": e.Value = invoice.InvoiceType == InvoiceType.CancelInvoice ? (object)"نیازمند تطبیق" : invoice.TotalPrice; break;
+                case "saleTotal": e.Value = invoice.TotalPrice; break;
             }
         }
 
@@ -1150,6 +1296,7 @@ namespace SadrRetailScaleSDK.Direct
             var caption = "دریافتی: " + total.ToString("N0") + " | نمایش: " + visibleSales.Count.ToString("N0") +
                 " از " + recentSales.Count.ToString("N0") + " | نرخ: " + salesPerSecond.ToString("0.0") +
                 " فاکتور/ثانیه | صف: " + queued + " | مرجوعی منتظر اصل فروش: " + (server?.PendingReturnNotifications ?? 0) +
+                " | مرجع/ردیف نامشخص: " + unmatchedLineCount + "/" + unresolvedReturnErrors +
                 " | حذف اعلان SDK/UI: " + sdkDropped + "/" + uiDropped;
             if (salesCount.Text != caption) salesCount.Text = caption;
         }
@@ -1163,6 +1310,7 @@ namespace SadrRetailScaleSDK.Direct
             }
             rateBaselineCount = 0; rateBaselineTicks = System.Diagnostics.Stopwatch.GetTimestamp(); salesPerSecond = 0;
             recentSales.Clear();
+            ClearSaleHistory();
             RenderSalesView();
             UpdateSalesCount(0, 0, Interlocked.Read(ref displayDrops), server?.DroppedInvoiceNotifications ?? 0);
         }
@@ -1173,34 +1321,29 @@ namespace SadrRetailScaleSDK.Direct
         {
             int index = pendingSales.CurrentCell == null ? -1 : pendingSales.CurrentCell.RowIndex;
             var row = index >= 0 && index < visibleSales.Count ? visibleSales[index] : null;
-            if (ReferenceEquals(row, shownSale)) return;
+            if (ReferenceEquals(row, shownSale) && (row == null || row.Revision == shownSaleRevision)) return;
             shownSale = row;
+            shownSaleRevision = row == null ? -1 : row.Revision;
             saleDetails.Rows.Clear();
             if (row == null) { saleSummary.Text = "یک فاکتور را انتخاب کنید."; return; }
             var invoice = row.Invoice;
-            bool isReturn = invoice.InvoiceType == InvoiceType.CancelInvoice;
-            saleSummary.Text = (isReturn ? "مرجوعی | FID فروش اصلی: " : "شماره رسید: ") + invoice.Factor_Number +
-                " | IP: " + row.Address + " | Session: " + row.SessionId + " | مدل: " + invoice.ScaleModel +
+            saleSummary.Text = "FID: " + OriginalFid(invoice) + " | شماره رسید: " + invoice.Factor_Number +
+                " | IP: " + row.Address + " | وضعیت: " + row.ReturnStatus + " | مدل: " + invoice.ScaleModel +
                 " | تاریخ: " + invoice.Date + " | فروشنده: " + invoice.SellerName +
-                (isReturn ? " | وضعیت اصل فروش: " + (invoice.OriginalSaleConfirmed == true ? "قبلاً منتشر شده" :
-                    invoice.OriginalSaleConfirmed == false ? "تأیید نشده" : "نامشخص") +
-                    " | مبالغ و مشخصات کالا نیازمند تطبیق با فروش اصلی؛ تخفیف ردیف = سهم تخفیف دستی مرجوعی" :
-                    " | وزن کل: " + invoice.TotalWeight + " | تخفیف کل: " + invoice.ManualDiscount);
+                " | وزن کل: " + invoice.TotalWeight + " | تخفیف کل: " + invoice.ManualDiscount +
+                " | اقلام مرجوع: " + row.ReturnedLineIds.Count + "/" + invoice.Records.Count;
             foreach (var item in invoice.Records)
             {
-                if (isReturn)
-                    saleDetails.Rows.Add(item.ID, ReturnWireValue(item.PLU_ID), string.IsNullOrEmpty(item.Name) ? "—" : item.Name,
-                        ReturnWireValue(item.Weight), ReturnWireValue(item.Quantity), ReturnWireValue(item.UnitPrice),
-                        ReturnWireValue(item.TotalPrice), ReturnWireValue(item.Tax), item.ItemDiscount, item.Barcode, item.ItemCode);
-                else
-                    saleDetails.Rows.Add(item.ID, item.PLU_ID, item.Name, item.Weight, item.Quantity, item.UnitPrice,
-                        item.TotalPrice, item.Tax, item.ItemDiscount, item.Barcode, item.ItemCode);
+                bool returned = row.ReturnedLineIds.Contains(item.ID);
+                int i = saleDetails.Rows.Add(item.ID, item.PLU_ID, item.Name, item.Weight, item.Quantity, item.UnitPrice,
+                    item.TotalPrice, item.Tax, item.ItemDiscount, item.Barcode, item.ItemCode, returned ? "مرجوع شد" : "مرجوع نشده");
+                if (returned)
+                {
+                    saleDetails.Rows[i].DefaultCellStyle.BackColor = Color.MistyRose;
+                    saleDetails.Rows[i].Cells["lineReturnStatus"].Style.ForeColor = Color.Firebrick;
+                }
             }
         }
-
-        // A zero economic field on a physical canceled item is not evidence
-        // that the corresponding original sale was free.
-        private static object ReturnWireValue(uint value) { return value == 0 ? (object)"—" : value; }
 
         private sealed class SaleRow
         {
@@ -1208,6 +1351,17 @@ namespace SadrRetailScaleSDK.Direct
             public string Address { get; }
             public Invoice Invoice { get; }
             public string SessionId { get; }
+            public readonly HashSet<uint> ReturnedLineIds = new HashSet<uint>();
+            public int Revision;
+            public string ReturnStatus
+            {
+                get
+                {
+                    if (ReturnedLineIds.Count == 0) return "فروش";
+                    return Invoice.Records.Count > 0 && Invoice.Records.All(x => ReturnedLineIds.Contains(x.ID))
+                        ? "مرجوع شد" : "مرجوعی جزئی";
+                }
+            }
             public SaleRow(string deviceId, string address, Invoice invoice, string sessionId)
             { DeviceId = deviceId; Address = address; Invoice = invoice; SessionId = sessionId; }
         }
