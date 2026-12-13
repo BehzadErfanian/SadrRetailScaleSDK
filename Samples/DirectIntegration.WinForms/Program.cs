@@ -39,13 +39,14 @@ namespace SadrRetailScaleSDK.Direct
                         samples.Select(p => p.ID).Distinct().Count() != 6 ||
                         samples.Any(p => !p.Name.Any(c => c >= '\u0600' && c <= '\u06ff') || p.Price == 0))
                         throw new InvalidOperationException("Persian test product fixtures are invalid.");
+                    VerifyNamedParameters();
                     VerifyPublicLifecycle();
                     VerifyAutomaticEnrollment();
                     VerifyDurableReturnOrdering();
                     var assembly = typeof(SadrScaleManager).Assembly;
                     if (assembly.GetReferencedAssemblies().Any(r => r.Name == "SadrScales.Runtime" || r.Name == "SadrSQLConnection" || r.Name == "SadrLabelScale"))
                         throw new InvalidOperationException("Unexpected application or scale driver dependency.");
-                    File.WriteAllText(args[1], "PASS: Designer initialization, Persian product grid, 140 hotkey mappings, virtual sales filter, connection target selection, protected public API, listener lifecycle, offline rejection, duplicate connect, cancellation, isolated callbacks, opt-in automatic enrollment and durable return ordering. " + assembly.FullName);
+                    File.WriteAllText(args[1], "PASS: Designer initialization, Persian product grid, 140 hotkey mappings, virtual sales filter, connection target selection, protected public API, named model-specific parameter enums, listener lifecycle, offline rejection, duplicate connect, cancellation, isolated callbacks, opt-in automatic enrollment and durable return ordering. " + assembly.FullName);
                     return 0;
                 }
                 catch (Exception ex)
@@ -59,6 +60,28 @@ namespace SadrRetailScaleSDK.Direct
             Application.Run(new TesterForm());
             return 0;
         }
+        private static void VerifyNamedParameters()
+        {
+            if (Enum.GetValues(typeof(PlusParameterType)).Length != 78 ||
+                Enum.GetValues(typeof(TPlusParameterType)).Length != 99 ||
+                !Enumerable.Range(1, 99).SequenceEqual(Enum.GetValues(typeof(TPlusParameterType)).Cast<TPlusParameterType>().Select(x => (int)x)))
+                throw new InvalidOperationException("Named parameter catalog coverage mismatch.");
+            foreach (PlusParameterType key in Enum.GetValues(typeof(PlusParameterType)))
+                if ((int)new Parameter(key, "test").Key != (int)key)
+                    throw new InvalidOperationException("PLUS named parameter constructor changed a wire key.");
+            foreach (TPlusParameterType key in Enum.GetValues(typeof(TPlusParameterType)))
+            {
+                var parameter = new Parameter(key, "test");
+                if ((int)parameter.Key != (int)key || parameter.Value != "test")
+                    throw new InvalidOperationException("T-PLUS named parameter constructor changed a wire key/value.");
+            }
+            if ((int)PlusParameterType.BoothName != 42 || (int)TPlusParameterType.BoothName != 4 ||
+                (int)PlusParameterType.Total_Barcode != 9 || (int)TPlusParameterType.Total_Barcode != 22 ||
+                (int)TPlusParameterType.SaleReturn != 31 || (int)TPlusParameterType.HOTKActivation != 96 ||
+                (int)new Parameter(ParameterType.BoothName, "old").Key != 42)
+                throw new InvalidOperationException("Model-specific key or legacy API regression.");
+        }
+
         private static void VerifyPublicLifecycle()
         {
             var probe = new TcpListener(IPAddress.Loopback, 0);
