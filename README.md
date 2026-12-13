@@ -19,7 +19,7 @@ Read the [Developer Edition guide (Persian)](Documentation/DeveloperEdition_FA.m
 
 ## Developer test application
 
-`Samples/DirectIntegration.WinForms` now references only the public SDK. It exercises managed connect/reconnect/cancel, the public operations, invoice events and duplicate request handling. Stage the protected candidate pair with the SHA-256 manifest and run `Build/Build.ps1` on Windows / Visual Studio 2022. This also runs the public lifecycle smoke test. No SDK binaries are included here. Hardware and load acceptance are still pending.
+`Samples/DirectIntegration.WinForms` now references only the public SDK. It exercises managed connect/reconnect/cancel, the public operations, invoice events and duplicate request handling. Stage the protected candidate pair with the SHA-256 manifest and run `Build/Build.ps1` on Windows / Visual Studio 2022. This also runs the public lifecycle smoke test. Common outgoing commands (products, replacement, hotkeys, product+hotkeys, clock, message, lock/unlock) allow one or more compatible online destinations or Select all. Each target is captured by IP and session, checked immediately before sequential dispatch through the same public API, and logged independently. Reads, device-specific parameters and user credentials remain single-device operations. No SDK binaries are included here. Hardware and load acceptance are still pending.
 
 Older integration documents describe the previous internal laboratory API and are historical; use DeveloperEdition_FA.md for the supported API.
 

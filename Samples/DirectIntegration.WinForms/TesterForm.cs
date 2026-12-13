@@ -16,7 +16,7 @@ namespace SadrRetailScaleSDK.Direct
     {
         private SadrScaleManager server;
         private volatile bool closing;
-        private bool stopping, refreshingDevices, renderingSales;
+        private bool stopping, refreshingDevices, renderingSales, selectingTargets, batchRunning;
         private string settingsSession, userSession;
         private IPAddress settingsAddress, userAddress;
         private DeviceUser userSnapshot;
@@ -206,21 +206,29 @@ namespace SadrRetailScaleSDK.Direct
             port.Enabled = salesMode.Enabled = connectionMode.Enabled = autoConnect.Enabled = !running && !stopping;
             connectButton.Enabled = retryButton.Enabled = cancelButton.Enabled = running;
             disconnectButton.Enabled = running && row != null;
-            duplicateButton.Enabled = running && row != null;
-            sendProductsButton.Enabled = replaceProductsButton.Enabled = readProductsButton.Enabled = connected;
-            readKeysButton.Enabled = sendKeysButton.Enabled = sendProductsAndKeysButton.Enabled = tplus;
-            readDeviceInfoButton.Enabled = readParametersButton.Enabled = connected;
-            sendParametersButton.Enabled = connected && settingsAddress != null && IsCurrent(settingsAddress, settingsSession);
-            timeButton.Enabled = messageButton.Enabled = usernameButton.Enabled = passwordButton.Enabled = lockButton.Enabled = unlockButton.Enabled = connected;
-            readUserButton.Enabled = connected && user.SelectedItem is UserType;
-            bool editable = connected && userSnapshot != null && IsCurrent(userAddress, userSession) &&
+            duplicateButton.Enabled = running && row != null && !batchRunning && !selectingTargets;
+            bool hasOnline = running && devices.Rows.Cast<DataGridViewRow>().Any(x => ((DeviceRow)x.Tag)?.Status?.IsConnected == true);
+            bool hasTplus = running && devices.Rows.Cast<DataGridViewRow>().Any(x =>
+                ((DeviceRow)x.Tag)?.Status?.IsConnected == true &&
+                string.Equals(((DeviceRow)x.Tag).Status.Model, "T-PLUS", StringComparison.OrdinalIgnoreCase));
+            bool canSend = !batchRunning && !selectingTargets;
+            sendProductsButton.Enabled = replaceProductsButton.Enabled = hasOnline && canSend;
+            sendKeysButton.Enabled = sendProductsAndKeysButton.Enabled = hasTplus && canSend;
+            readProductsButton.Enabled = connected && canSend;
+            readKeysButton.Enabled = tplus && canSend;
+            readDeviceInfoButton.Enabled = readParametersButton.Enabled = connected && canSend;
+            sendParametersButton.Enabled = connected && canSend && settingsAddress != null && IsCurrent(settingsAddress, settingsSession);
+            timeButton.Enabled = messageButton.Enabled = lockButton.Enabled = unlockButton.Enabled = hasOnline && canSend;
+            usernameButton.Enabled = passwordButton.Enabled = connected && canSend;
+            readUserButton.Enabled = connected && canSend && user.SelectedItem is UserType;
+            bool editable = connected && canSend && userSnapshot != null && IsCurrent(userAddress, userSession) &&
                 user.SelectedItem is UserType && userSnapshot.UserID == (UserType)user.SelectedItem;
             writeUserButton.Enabled = userEnabled.Enabled = permUsers.Enabled = permSettings.Enabled =
                 permPrinter.Enabled = permReports.Enabled = permMemory.Enabled = permNetwork.Enabled = editable;
             permPlu.Enabled = editable && !tplus; permPlu.Visible = !tplus;
             int online = devices.Rows.Cast<DataGridViewRow>().Count(x => ((DeviceRow)x.Tag)?.Status?.IsConnected == true);
             serverStatus.Text = stopping ? "در حال توقف" : running ? "SDK فعال | آنلاین: " + online : "SDK متوقف";
-            activeDevice.Text = row == null ? "ترازوی مقصد: انتخاب نشده" : "ترازوی مقصد: " + row.Address + " | " + row.Status?.Model + " | " + row.Status?.State;
+            activeDevice.Text = row == null ? "ترازوی جاری: انتخاب نشده" : "ترازوی جاری: " + row.Address + " | " + row.Status?.Model + " | " + row.Status?.State;
             activeDevice.ForeColor = connected ? Color.SeaGreen : Color.SlateGray;
             serverStatus.ForeColor = running ? Color.SeaGreen : Color.SlateGray;
             deviceDetails.Text = row == null ? "ترازوی مقصد را انتخاب کنید." :
@@ -458,9 +466,155 @@ namespace SadrRetailScaleSDK.Direct
             var original = await first; if (ReferenceEquals(current, server)) LogResult(original);
         }
 
-        private async void sendProductsButton_Click(object sender, EventArgs e) => await RunAsync(async () => { var data = ParseProducts(); await Execute((m,a) => m.SendProductsAsync(a,data)); });
+        // Multi-device commands deliberately fan out through the existing address-specific API.
+        // Capture session identities once, and never silently add devices or retry writes.
+        private sealed class BatchTarget
+        {
+            public IPAddress Address;
+            public string Session, Model, Name;
+            public override string ToString() => Address + " | " + Model + " | " + Name;
+        }
+
+        private List<BatchTarget> CaptureTargets(SadrScaleManager current, bool tplus)
+        {
+            var result = new List<BatchTarget>();
+            foreach (DataGridViewRow grid in devices.Rows)
+            {
+                var row = grid.Tag as DeviceRow;
+                if (row == null || row.Status?.IsConnected != true) continue;
+                var state = current.GetConnectionState(row.Address);
+                if (!state.IsConnected || string.IsNullOrEmpty(state.SessionId) ||
+                    (tplus && !string.Equals(state.Model, "T-PLUS", StringComparison.OrdinalIgnoreCase))) continue;
+                if (result.Any(x => Equals(x.Address, row.Address))) continue;
+                result.Add(new BatchTarget { Address = row.Address, Session = state.SessionId, Model = state.Model,
+                    Name = state.SessionId == row.Status.SessionId ? row.DisplayName : "—" });
+            }
+            return result;
+        }
+
+        private List<BatchTarget> SelectTargets(string operation, List<BatchTarget> candidates, string warning)
+        {
+            using (var dialog = new Form { Text = operation + " — انتخاب ترازوها", Width = 620, Height = 440,
+                MinimumSize = new Size(460, 340), StartPosition = FormStartPosition.CenterParent,
+                RightToLeft = RightToLeft.Yes, RightToLeftLayout = true, ShowInTaskbar = false,
+                MinimizeBox = false, MaximizeBox = false, Font = Font })
+            using (var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, Padding = new Padding(12) })
+            using (var list = new CheckedListBox { Dock = DockStyle.Fill, CheckOnClick = true, IntegralHeight = false })
+            using (var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true })
+            {
+                var hint = new Label { Text = "ترازوهای آنلاین و سازگار را انتخاب کنید. مقصدها با IP و مدل مشخص شده‌اند.", AutoSize = true, Dock = DockStyle.Fill };
+                var count = new Label { AutoSize = true, Dock = DockStyle.Fill };
+                var all = new Button { Text = "انتخاب همه", AutoSize = true };
+                var none = new Button { Text = "لغو انتخاب همه", AutoSize = true };
+                var ok = new Button { Text = "ادامه", AutoSize = true, DialogResult = DialogResult.OK };
+                var cancel = new Button { Text = "انصراف", AutoSize = true, DialogResult = DialogResult.Cancel };
+                actions.Controls.AddRange(new Control[] { all, none, ok, cancel });
+                layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+                layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+                layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+                layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+                layout.Controls.Add(hint, 0, 0); layout.Controls.Add(list, 0, 1);
+                layout.Controls.Add(count, 0, 2); layout.Controls.Add(actions, 0, 3);
+                dialog.Controls.Add(layout);
+                dialog.AcceptButton = ok; dialog.CancelButton = cancel;
+                var selected = SelectedDeviceRow;
+                foreach (var target in candidates)
+                    list.Items.Add(target, selected != null && Equals(selected.Address, target.Address));
+                if (candidates.Count == 1) list.SetItemChecked(0, true);
+                Action update = () => {
+                    count.Text = "تعداد مقصد: " + list.CheckedItems.Count + " از " + candidates.Count;
+                    ok.Enabled = list.CheckedItems.Count > 0;
+                };
+                list.ItemCheck += (sender, args) => {
+                    int n = list.CheckedItems.Count + (args.NewValue == CheckState.Checked ? 1 : 0)
+                        - (args.CurrentValue == CheckState.Checked ? 1 : 0);
+                    count.Text = "تعداد مقصد: " + n + " از " + candidates.Count;
+                    ok.Enabled = n > 0;
+                };
+                all.Click += (sender, args) => { for (int i = 0; i < list.Items.Count; i++) list.SetItemChecked(i, true); update(); };
+                none.Click += (sender, args) => { for (int i = 0; i < list.Items.Count; i++) list.SetItemChecked(i, false); update(); };
+                update();
+                if (dialog.ShowDialog(this) != DialogResult.OK) return null;
+                var targets = list.CheckedItems.Cast<BatchTarget>().ToList();
+                if (targets.Count == 0) return null;
+                string summary = operation + " | تعداد ترازو: " + targets.Count + Environment.NewLine +
+                    string.Join(Environment.NewLine, targets.Take(12).Select(x => x.ToString()));
+                if (targets.Count > 12) summary += Environment.NewLine + "... +" + (targets.Count - 12);
+                if (!string.IsNullOrEmpty(warning)) summary += Environment.NewLine + warning;
+                return Confirm(summary) ? targets : null;
+            }
+        }
+
+        private async Task ExecuteBatch(string title, Func<SadrScaleManager, IPAddress, Task<ScaleOperationResult>> operation,
+            bool tplus = false, string warning = null)
+        {
+            if (batchRunning || selectingTargets) return;
+            var current = server;
+            if (current == null || stopping) throw new InvalidOperationException("SDK فعال نیست.");
+            List<BatchTarget> targets;
+            selectingTargets = true;
+            try
+            {
+                UpdateConnectionState();
+                var candidates = CaptureTargets(current, tplus);
+                if (candidates.Count == 0) throw new InvalidOperationException("ترازوی آنلاین و سازگار وجود ندارد.");
+                targets = SelectTargets(title, candidates, warning);
+            }
+            finally { selectingTargets = false; }
+            if (targets == null || closing || stopping || !ReferenceEquals(current, server)) return;
+            batchRunning = true;
+            int successful = 0, failed = 0, skipped = 0;
+            WriteLog(title + " | تعداد مقصد: " + targets.Count);
+            try
+            {
+                UpdateConnectionState();
+                // Sequential, bounded fan-out: no parallel burst or automatic retries.
+                foreach (var target in targets)
+                {
+                    if (closing || stopping || !ReferenceEquals(current, server)) break;
+                    try
+                    {
+                        var state = current.GetConnectionState(target.Address);
+                        if (!state.IsConnected || state.SessionId != target.Session ||
+                            !string.Equals(state.Model, target.Model, StringComparison.OrdinalIgnoreCase))
+                        {
+                            skipped++;
+                            WriteLog(target.Address + " | SKIPPED | اتصال یا نشست تغییر کرده است.");
+                            continue;
+                        }
+                        var result = await operation(current, target.Address);
+                        if (closing || stopping || !ReferenceEquals(current, server)) break;
+                        if (result != null && result.IsSuccessful) successful++;
+                        else failed++;
+                        WriteLog(target.Address + " | " + (result == null ? "NO RESULT" :
+                            result.Operation + " | " + result.Status + " | " + result.Reason + " | ID=" + result.OperationId));
+                    }
+                    catch (Exception ex)
+                    {
+                        if (closing || stopping || !ReferenceEquals(current, server)) break;
+                        failed++;
+                        WriteLog(target.Address + " | ERROR | " + ex.Message);
+                    }
+                }
+            }
+            finally
+            {
+                batchRunning = false;
+                if (!closing)
+                {
+                    int unprocessed = targets.Count - successful - failed - skipped;
+                    WriteLog(title + " | موفق: " + successful + " | ناموفق: " + failed +
+                        " | ردشده: " + skipped + " | پردازش نشده: " + unprocessed);
+                    UpdateConnectionState();
+                }
+            }
+        }
+
+        private async void sendProductsButton_Click(object sender, EventArgs e) => await RunAsync(async () =>
+        { var data = ParseProducts(); await ExecuteBatch("ارسال / به‌روزرسانی کالا", (m,a) => m.SendProductsAsync(a,data)); });
         private async void replaceProductsButton_Click(object sender, EventArgs e) => await RunAsync(async () =>
-        { if (Confirm("تمام کالاهای قبلی ممکن است حذف شوند.")) { var data = ParseProducts(); await Execute((m,a) => m.SendProductsAsync(a,data,true)); } });
+        { var data = ParseProducts(); await ExecuteBatch("جایگزینی کالا", (m,a) => m.SendProductsAsync(a,data,true),
+            warning: "هشدار: تمام کالاهای قبلی ترازوهای انتخاب‌شده ممکن است حذف شوند."); });
         private async void readProductsButton_Click(object sender, EventArgs e) => await RunAsync(async () =>
         {
             var r = await Execute((m,a) => m.ReadProductsAsync(a));
@@ -469,9 +623,13 @@ namespace SadrRetailScaleSDK.Direct
                     list.Select(x => string.Join(";", new object[] { x.ID,x.Barcode,x.ItemCode,x.Name,x.Price,x.DiscountPercent,x.TaxPercent,x.ShelfDate,x.Plu_Type,x.Stock,x.ThePurchasePrice,x.PointOfOrder })).ToArray());
         });
         private async void sendProductsAndKeysButton_Click(object sender, EventArgs e) => await RunAsync(async () =>
-        { if (Confirm("کالاها و هر ۱۴۰ کلید سریع ارسال می‌شوند.")) { var data = ParseProducts(); var mappings = ParseKeys(); HotkeyMapping.ValidateFull(mappings); await Execute((m,a) => m.SendProductsAndHotkeysAsync(a,data,mappings),true); } });
+        { var data = ParseProducts(); var mappings = ParseKeys(); HotkeyMapping.ValidateFull(mappings);
+          await ExecuteBatch("ارسال کالا و کلید سریع", (m,a) => m.SendProductsAndHotkeysAsync(a,data,mappings),true,
+              "کالاها و هر ۱۴۰ کلید سریع در مقصدهای انتخاب‌شده ارسال می‌شوند."); });
         private async void sendKeysButton_Click(object sender, EventArgs e) => await RunAsync(async () =>
-        { if (Confirm("کلیدهای دارای PLU صفر پاک می‌شوند.")) { var mappings = ParseKeys(); HotkeyMapping.ValidateFull(mappings); await Execute((m,a) => m.SendHotkeysAsync(a,mappings),true); } });
+        { var mappings = ParseKeys(); HotkeyMapping.ValidateFull(mappings);
+          await ExecuteBatch("ارسال کلید سریع", (m,a) => m.SendHotkeysAsync(a,mappings),true,
+              "کلیدهای دارای PLU صفر در مقصدهای انتخاب‌شده پاک می‌شوند."); });
         private async void readKeysButton_Click(object sender, EventArgs e) => await RunAsync(async () =>
         {
             var r = await Execute((m,a) => m.ReadHotkeysAsync(a),true);
@@ -673,10 +831,16 @@ namespace SadrRetailScaleSDK.Direct
             if(r?.IsSuccessful==true && Equals(settingsAddress,address) && settingsSession==session)
             {settingsAddress=null;settingsSession=null;parameterGrid.Rows.Clear();parameterHint.Text="برای تأیید، دوباره دریافت کنید.";}
         });
-        private async void timeButton_Click(object sender, EventArgs e) => await RunAsync(async()=>{await Execute((m,a)=>m.SetDateTimeAsync(a,DateTime.Now));});
-        private async void messageButton_Click(object sender, EventArgs e) => await RunAsync(async()=>{await Execute((m,a)=>m.ShowMessageAsync(a,message.Text,messageTitle.Text,(int)messageDuration.Value,closeByKey.Checked,beep.Checked));});
-        private async void lockButton_Click(object sender, EventArgs e) => await RunAsync(async()=>{await Execute((m,a)=>m.LockAsync(a));});
-        private async void unlockButton_Click(object sender, EventArgs e) => await RunAsync(async()=>{await Execute((m,a)=>m.UnlockAsync(a));});
+        private async void timeButton_Click(object sender, EventArgs e) => await RunAsync(async()=>{await ExecuteBatch("تنظیم ساعت", (m,a)=>m.SetDateTimeAsync(a,DateTime.Now));});
+        private async void messageButton_Click(object sender, EventArgs e) => await RunAsync(async()=>
+        {
+            var text = message.Text; var title = messageTitle.Text; var duration = (int)messageDuration.Value;
+            var close = closeByKey.Checked; var sound = beep.Checked;
+            await ExecuteBatch("ارسال پیام", (m,a)=>m.ShowMessageAsync(a,text,title,duration,close,sound));
+        });
+        private async void lockButton_Click(object sender, EventArgs e) => await RunAsync(async()=>{await ExecuteBatch("قفل ترازو", (m,a)=>m.LockAsync(a),
+            warning: "ترازوهای انتخاب‌شده قفل خواهند شد.");});
+        private async void unlockButton_Click(object sender, EventArgs e) => await RunAsync(async()=>{await ExecuteBatch("باز کردن قفل ترازو", (m,a)=>m.UnlockAsync(a));});
 
         private void ClearUserSnapshot()
         {

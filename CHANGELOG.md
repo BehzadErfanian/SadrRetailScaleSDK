@@ -19,3 +19,5 @@
 - حذف به‌روزرسانی بر اساس بارکد؛ پذیرش بارکد تکراری با PLU ID یکتا در نمونه.
 
 - محدود کردن نمونه عمومی به گزارش رویدادهای سطح API و حذف ابزار تشخیصی ارتباط داخلی.
+
+- Developer tester: explicit single/multiple/all compatible online scale selection for common writes; confirmation lists target IPs, per-device sequential results and session revalidation. Settings and user operations remain tied to one device. Windows build and multi-device acceptance pending.

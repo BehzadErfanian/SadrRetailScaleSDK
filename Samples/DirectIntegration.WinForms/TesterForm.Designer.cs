@@ -519,7 +519,7 @@ namespace SadrRetailScaleSDK.Direct
             this.tabs.RightToLeftLayout = true;
             this.tabs.Margin = new Padding(0, 8, 0, 4);
             this.activeDevice.Name = "activeDevice";
-            this.activeDevice.Text = "ترازوی مقصد: انتخاب نشده";
+            this.activeDevice.Text = "ترازوی جاری: انتخاب نشده";
             this.activeDevice.AutoSize = true;
             this.activeDevice.Font = new Font("Tahoma", 10F, FontStyle.Bold);
             this.activeDevice.RightToLeft = RightToLeft.Yes;
@@ -539,7 +539,7 @@ namespace SadrRetailScaleSDK.Direct
             this.deviceLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
             this.deviceLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 100F));
             this.devicePage.Controls.Add(this.deviceLayout);
-            this.deviceHint.Text = "ردیف ترازو را برای تمام عملیات انتخاب کنید. شماره، نام و سریال با دریافت مشخصات خوانده می‌شوند.";
+            this.deviceHint.Text = "ردیف جاری برای دریافت و تنظیمات اختصاصی است؛ در ارسال گروهی مقصدها جداگانه انتخاب می‌شوند.";
             this.deviceHint.AutoSize = true;
             this.deviceHint.Dock = DockStyle.Fill;
             this.deviceHint.Padding = new Padding(4);
