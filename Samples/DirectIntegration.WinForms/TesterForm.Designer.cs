@@ -78,6 +78,7 @@ namespace SadrRetailScaleSDK.Direct
         private DataGridViewTextBoxColumn saleTotal;
         private Label saleSummary;
         private DataGridView saleDetails;
+        private DataGridViewTextBoxColumn lineId;
         private DataGridViewTextBoxColumn linePlu;
         private DataGridViewTextBoxColumn lineName;
         private DataGridViewTextBoxColumn lineWeight;
@@ -251,6 +252,7 @@ namespace SadrRetailScaleSDK.Direct
             this.saleTotal = new DataGridViewTextBoxColumn();
             this.saleSummary = new Label();
             this.saleDetails = new DataGridView();
+            this.lineId = new DataGridViewTextBoxColumn();
             this.linePlu = new DataGridViewTextBoxColumn();
             this.lineName = new DataGridViewTextBoxColumn();
             this.lineWeight = new DataGridViewTextBoxColumn();
@@ -771,7 +773,7 @@ namespace SadrRetailScaleSDK.Direct
             this.saleSourceModel.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleCenter;
             this.pendingSales.Columns.Add(this.saleSourceModel);
             this.saleFactorNumber.Name = "saleFactorNumber";
-            this.saleFactorNumber.HeaderText = "شماره فاکتور";
+            this.saleFactorNumber.HeaderText = "رسید / FID مرجع";
             this.saleFactorNumber.Width = 100;
             this.saleFactorNumber.SortMode = DataGridViewColumnSortMode.NotSortable;
             this.saleFactorNumber.ReadOnly = true;
@@ -854,6 +856,13 @@ namespace SadrRetailScaleSDK.Direct
             this.saleDetails.DefaultCellStyle.SelectionBackColor = Color.FromArgb(218, 232, 247);
             this.saleDetails.DefaultCellStyle.SelectionForeColor = Color.FromArgb(25, 47, 76);
             this.saleDetails.AlternatingRowsDefaultCellStyle.BackColor = Color.FromArgb(248, 250, 252);
+            this.lineId.Name = "lineId";
+            this.lineId.HeaderText = "شناسه ردیف";
+            this.lineId.FillWeight = 60F;
+            this.lineId.MinimumWidth = 75;
+            this.lineId.SortMode = DataGridViewColumnSortMode.NotSortable;
+            this.lineId.ReadOnly = true;
+            this.saleDetails.Columns.Add(this.lineId);
             this.linePlu.Name = "linePlu";
             this.linePlu.HeaderText = "PLU";
             this.linePlu.FillWeight = 55F;
