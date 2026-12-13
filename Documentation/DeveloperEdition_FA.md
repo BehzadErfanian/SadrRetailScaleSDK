@@ -23,6 +23,7 @@ var manager = new SadrScaleManager
 {
     Port = 5000,
     NetworkProfile = ScaleNetworkProfile.HighDensity,
+    AutoConnectEnabled = false, // Explicit IP registration (Adrian)
     ErrorLogEnabled = true,
     ErrorLogCompactMode = true
 };
@@ -37,12 +38,18 @@ var result = await manager.ConnectAsync(address, cancellationToken);
 
 پس از اولین موفقیت DLL مسئول بازیابی است. اگر Connect اولیه Timeout شد، مصرف‌کننده در چرخه اولیه قابل لغو خود، یک بار ReconnectAsync را برای تلاش بعدی درخواست می‌کند و نتیجه می‌گیرد. DLL فاصله لازم را اعمال می‌کند. در صورت لغو، شکست احراز هویت یا Disconnect، حلقه اولیه ادامه پیدا نکند. پس از Connected دیگر Reconnect از طرف مصرف‌کننده لازم نیست. عملیات Connect تکراری وضعیت جاری را بازمی‌گرداند. Disconnect مقصد را از مدیریت خودکار حذف می‌کند؛ Close و Dispose درخواست‌های فعال را متوقف می‌کنند.
 
+## اتصال خودکار یا ثبت صریح
+
+AutoConnectEnabled به‌صورت پیش‌فرض false است. برای آدریان false باقی بماند؛ تنها IPهایی که مصرف‌کننده با ConnectAsync ثبت کرده وارد چرخه مدیریت می‌شوند. برای برنامه عمومی مقدار true را قبل از Open تنظیم کنید؛ اتصال TCP ورودی ترازو به IP و پورت سرور خودکار وارد همان احراز هویت و مدیریت عملیات Managed می‌شود. این حالت هیچ اسکن شبکه یا ارسال Broadcast انجام نمی‌دهد و نیاز به وارد کردن IP دستی ندارد. در هر دو حالت پس از اولین اتصال موفق، بازیابی خودکار فعال است.
+
+Disconnect و لغو ثبت اولیه مانع پذیرش مجدد خودکار همان IP در نشست جاری سرور می‌شوند؛ ConnectAsync/ReconnectAsync صریح این محدودیت را برمی‌دارد. شکست احراز هویت اولیه نیز برای همان نشست به ثبت مجدد صریح نیاز دارد. Timeout اولیه تابع فاصله تلاش مجدد موجود است. Close/Open جدید فهرست منع پذیرش خودکار را پاک می‌کند. شناسایی مقصد مانند حالت Managed دستی بر اساس IP است؛ برای هر ترازو IP مجزا لازم است. گزینه عمومی در برنامه تست پیش‌فرض فعال است.
+
 ## متدها
 
 | گروه | API |
 |---|---|
 | چرخه عمر | Open, Close, Dispose, IsOpen |
-| اتصال | ConnectAsync, ReconnectAsync, Disconnect, GetConnectionState |
+| اتصال | AutoConnectEnabled, ConnectAsync, ReconnectAsync, Disconnect, GetConnectionState |
 | کالا | SendProductsAsync, ReadProductsAsync |
 | کلید سریع T-PLUS | SendHotkeysAsync, ReadHotkeysAsync, SendProductsAndHotkeysAsync |
 | تنظیمات | SendParametersAsync, ReadParametersAsync, SetDateTimeAsync |
@@ -79,4 +86,4 @@ Close اعلان‌های منتظر را حذف و شمارنده‌ها را �
 
 ۲. در ریشه این ریپو شاخه develop را دریافت کنید. `Build\Stage-Libraries.ps1` را با ProtectedDirectory و ProtectedHashManifest خروجی مرحله اول اجرا کنید، سپس `Build\Build.ps1` را اجرا کنید. گزارش Smoke در artifacts/DeveloperSmoke.txt و فایل برنامه در Samples/DirectIntegration.WinForms/bin/Release/SadrRetailScaleTester.exe است.
 
-۳. IP و پورت سرور را در ترازو تنظیم کنید، در برنامه Open کنید، IP ترازو را وارد کنید و ConnectAsync بزنید. تلاش اولیه و لغو آن قابل کنترل‌اند. پس از اولین اتصال بازیابی خودکار است. برای آزمایش تداخل از دکمه خواندن دوباره هم‌زمان استفاده کنید. درخواست دوم باید Busy یا نتیجه معتبر در صورت پایان درخواست اول باشد. برای آزمون حذف کالا و تغییر شبکه فقط روی دستگاه آزمایشگاهی اقدام کنید.
+۳. IP و پورت سرور را در ترازو تنظیم کنید، در برنامه Open کنید؛ اگر اتصال خودکار فعال است، منتظر اتصال ورودی ترازو بمانید. در حالت دستی IP ترازو را وارد کنید و ConnectAsync بزنید. تلاش اولیه و لغو آن قابل کنترل‌اند. پس از اولین اتصال بازیابی خودکار است. برای آزمایش تداخل از دکمه خواندن دوباره هم‌زمان استفاده کنید. درخواست دوم باید Busy یا نتیجه معتبر در صورت پایان درخواست اول باشد. برای آزمون حذف کالا و تغییر شبکه فقط روی دستگاه آزمایشگاهی اقدام کنید.
