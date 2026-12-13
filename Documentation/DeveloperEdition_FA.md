@@ -69,6 +69,24 @@ Disconnect و لغو ثبت اولیه مانع پذیرش مجدد خودکار
 
 تمام عملیات دارای ScaleOperationResult هستند؛ Busy و NotReady بلافاصله برمی‌گردند و عملیات جدیدی برای بعد صف نمی‌شود. موفقیت انتقال به تأیید معتبر ترازو وابسته است. Data برای دریافت کالا/کلید/تنظیمات/کاربر به ترتیب List<PLU>، List<HotkeyMapping>، List<Parameter>، DeviceUser است. تغییر رمز فعلاً ResponseReceived می‌دهد تا معنی پاسخ سخت‌افزار تأیید شود. نتیجه PartialSuccess در ارسال ترکیبی به معنی موفقیت مرحله کالا و شکست کلید است.
 
+## نام پارامترها برای هر مدل
+
+برای ساخت Parameter، به‌جای شماره خام از Enum مدل مقصد استفاده کنید:
+
+```csharp
+var plus = new Parameter(PlusParameterType.BoothName, "غرفه ۱");
+var tplus = new Parameter(TPlusParameterType.BoothName, "غرفه ۱");
+
+var settings = new List<Parameter>
+{
+    new Parameter(TPlusParameterType.SaleReturn, "1"),
+    new Parameter(TPlusParameterType.DirectSale, "0"),
+    new Parameter(TPlusParameterType.PriceChange, "1")
+};
+```
+
+`PlusParameterType` شامل ۷۸ کلید شناخته‌شده PLUS و `TPlusParameterType` شامل ۹۹ کلید کاتالوگ T-PLUS است. نام‌ها به همراه توضیحات در سورس تعریف شده‌اند. برای مثال BoothName در PLUS شماره 42 و در T-PLUS شماره 4 است. انتخاب مدل و Enum درست مسئولیت توسعه‌دهنده است؛ Constructor صرفاً همان شماره را به ساختار Parameter قبلی منتقل می‌کند و هیچ اعتبارسنجی یا تشخیص مدل جدیدی اضافه نشده است. `ParameterType` و Constructor قدیمی برای سازگاری حفظ شده‌اند؛ Key دریافتی همچنان همان نوع قدیمی است، پس برای نمایش نام، شماره را مطابق مدل تفسیر کنید. وجود نام پارامتر به معنی مجاز بودن ارسال همه کلیدهای رزروشده یا حساس از API عمومی نیست.
+
 ## الگوی اجرای عملیات و مهاجرت از DLL قدیمی
 
 یک Manager برای تمام ترازوهای یک پورت در طول عمر برنامه داشته باشید. Connect و Send را برای هر درخواست با نمونه جدید انجام ندهید. برای رابط کاربری از await و برای عملیات‌های یک ترازو از ترتیب منطقی استفاده کنید. درخواست Busy یعنی عملیات قبلی هنوز تمام نشده؛ آن را خودکار تکرار نکنید. نتیجه، OperationId، Reason و Duration را برای عیب‌یابی نگه دارید. IsSuccessful فقط برای Success است؛ ResponseReceived و PartialSuccess نیازمند بررسی جداگانه‌اند.
