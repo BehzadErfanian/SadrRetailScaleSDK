@@ -2,7 +2,7 @@
 
 Developer: **Behzad Erfanian**  
 Company: SADR Group  
-SDK version: 1.0.0 (development candidate, not published)  
+SDK version: 1.0.0 (Release Candidate — 2026-12-13, not published)  
 Platform: Windows / .NET Framework 4.8  
 Scale models: PLUS and T-PLUS
 
@@ -23,9 +23,11 @@ var manager = new SadrScaleManager
 {
     Port = 5000,
     NetworkProfile = ScaleNetworkProfile.HighDensity,
-    AutoConnectEnabled = false, // Explicit IP registration (Adrian)
+    AutoConnectEnabled = false, // Explicit IP registration
     ErrorLogEnabled = true,
-    ErrorLogCompactMode = true
+    ErrorLogCompactMode = true,
+    TelemetryEnabled = true,
+    AutomaticSalesAck = true
 };
 
 manager.ConnectionStateChanged += state => { /* Update status UI */ };
@@ -40,11 +42,11 @@ var result = await manager.ConnectAsync(address, cancellationToken);
 
 ## اتصال خودکار یا ثبت صریح
 
-AutoConnectEnabled به‌صورت پیش‌فرض false است. برای آدریان false باقی بماند؛ تنها IPهایی که مصرف‌کننده با ConnectAsync ثبت کرده وارد چرخه مدیریت می‌شوند. برای برنامه عمومی مقدار true را قبل از Open تنظیم کنید؛ اتصال TCP ورودی ترازو به IP و پورت سرور خودکار وارد همان احراز هویت و مدیریت عملیات Managed می‌شود. این حالت هیچ اسکن شبکه یا ارسال Broadcast انجام نمی‌دهد و نیاز به وارد کردن IP دستی ندارد. در هر دو حالت پس از اولین اتصال موفق، بازیابی خودکار فعال است.
+AutoConnectEnabled به‌صورت پیش‌فرض false است. برای میزبان دارای فهرست IP مشخص false باقی بماند؛ تنها IPهایی که مصرف‌کننده با ConnectAsync ثبت کرده وارد چرخه مدیریت می‌شوند. برای برنامه عمومی مقدار true را قبل از Open تنظیم کنید؛ اتصال TCP ورودی ترازو به IP و پورت سرور خودکار وارد همان احراز هویت و مدیریت عملیات Managed می‌شود. این حالت هیچ اسکن شبکه یا ارسال Broadcast انجام نمی‌دهد و نیاز به وارد کردن IP دستی ندارد. در هر دو حالت پس از اولین اتصال موفق، بازیابی خودکار فعال است.
 
 Disconnect و لغو ثبت اولیه مانع پذیرش مجدد خودکار همان IP در نشست جاری سرور می‌شوند؛ ConnectAsync/ReconnectAsync صریح این محدودیت را برمی‌دارد. شکست احراز هویت اولیه نیز برای همان نشست به ثبت مجدد صریح نیاز دارد. Timeout اولیه تابع فاصله تلاش مجدد موجود است. Close/Open جدید فهرست منع پذیرش خودکار را پاک می‌کند. شناسایی مقصد مانند حالت Managed دستی بر اساس IP است؛ برای هر ترازو IP مجزا لازم است. گزینه عمومی در برنامه تست پیش‌فرض فعال است.
 
-در حالت عمومی با AutoConnectEnabled=true، اگر نشست قبلی پایان یافته باشد، یک ترازوی جایگزین در همان IP با DeviceId جدید پس از احراز هویت کامل پذیرفته می‌شود. رویداد Connected با Reason=DeviceIdentityReplaced، شناسه و SessionId جدید و ReconnectCount=0 منتشر می‌شود. این رفتار به معنی انتقال عملیات، تنظیمات یا هویت فروش ترازو قبلی نیست. در حالت AutoConnectEnabled=false (آدریان)، بازیابی همچنان به DeviceId قبلی مقید است؛ برای تعویض عمدی دستگاه ابتدا Disconnect و سپس ConnectAsync صریح انجام شود.
+در حالت عمومی با AutoConnectEnabled=true، اگر نشست قبلی پایان یافته باشد، یک ترازوی جایگزین در همان IP با DeviceId جدید پس از احراز هویت کامل پذیرفته می‌شود. رویداد Connected با Reason=DeviceIdentityReplaced، شناسه و SessionId جدید و ReconnectCount=0 منتشر می‌شود. این رفتار به معنی انتقال عملیات، تنظیمات یا هویت فروش ترازو قبلی نیست. در حالت AutoConnectEnabled=false، بازیابی همچنان به DeviceId قبلی مقید است؛ برای تعویض عمدی دستگاه ابتدا Disconnect و سپس ConnectAsync صریح انجام شود.
 
 ## متدها
 
@@ -58,13 +60,33 @@ Disconnect و لغو ثبت اولیه مانع پذیرش مجدد خودکار
 | قفل | LockAsync, UnlockAsync |
 | پیام | ShowMessageAsync |
 | کاربران | ReadUserAsync, WriteUserAsync, SetUsernameAsync, ChangePasswordAsync |
-| فروش | InvoiceReceived, AutomaticSalesAck |
+| فروش | InvoiceReceived, AutomaticSalesAck, PendingReturnNotifications, GetPendingReturnReferences |
 | وضعیت | ConnectionStateChanged, DroppedConnectionNotifications |
 | ایمنی رویداد | DroppedInvoiceNotifications, EventHandlerFailures |
 | لاگ | ErrorLogEnabled, ErrorLogCompactMode, LogFolder |
+| پایش | TelemetryEnabled, DroppedTelemetrySamples, TelemetryWriteFailures |
 | مشخصات | Version, NetworkProfile, Port |
 
 تمام عملیات دارای ScaleOperationResult هستند؛ Busy و NotReady بلافاصله برمی‌گردند و عملیات جدیدی برای بعد صف نمی‌شود. موفقیت انتقال به تأیید معتبر ترازو وابسته است. Data برای دریافت کالا/کلید/تنظیمات/کاربر به ترتیب List<PLU>، List<HotkeyMapping>، List<Parameter>، DeviceUser است. تغییر رمز فعلاً ResponseReceived می‌دهد تا معنی پاسخ سخت‌افزار تأیید شود. نتیجه PartialSuccess در ارسال ترکیبی به معنی موفقیت مرحله کالا و شکست کلید است.
+
+## الگوی اجرای عملیات و مهاجرت از DLL قدیمی
+
+یک Manager برای تمام ترازوهای یک پورت در طول عمر برنامه داشته باشید. Connect و Send را برای هر درخواست با نمونه جدید انجام ندهید. برای رابط کاربری از await و برای عملیات‌های یک ترازو از ترتیب منطقی استفاده کنید. درخواست Busy یعنی عملیات قبلی هنوز تمام نشده؛ آن را خودکار تکرار نکنید. نتیجه، OperationId، Reason و Duration را برای عیب‌یابی نگه دارید. IsSuccessful فقط برای Success است؛ ResponseReceived و PartialSuccess نیازمند بررسی جداگانه‌اند.
+
+```csharp
+var result = await manager.SendProductsAndHotkeysAsync(address, products, keys,
+    clearExisting: false);
+if (result.Status == ScaleOperationStatus.PartialSuccess)
+{
+    // کالا تأیید شده است؛ کلید سریع را پس از بررسی وضعیت اصلاح کنید.
+}
+else if (result.Status != ScaleOperationStatus.Success)
+{
+    // نتیجه را نمایش دهید؛ به‌صورت کورکورانه درخواست را تکرار نکنید.
+}
+```
+
+در T-PLUS، کلید سریع نگاشت مستقل KeyNumber به PluNumber است؛ ارسال نگاشت به معنی ایجاد کالا نیست. برای عملیات ترکیبی، SDK ابتدا ارسال کالا را تأیید می‌کند و سپس کلیدها را می‌فرستد. PLU ID باید یکتا و مثبت باشد؛ بارکد الزاماً یکتا نیست. PluNumber صفر کلید را آزاد می‌کند. در PLUS قابلیت نگاشت مستقل T-PLUS را فرض نکنید. clearExisting فقط در صورت تصمیم صریح به جایگزینی کامل کالا فعال شود. عملیات ریست مستقل شماره رسید در این API وجود ندارد. رمز، تنظیمات حساس و پاک‌کردن کالا را ابتدا روی ترازوی آزمایشگاهی آزمون کنید.
 
 ### ترتیب خودکار فروش و مرجوعی PLUS/T-PLUS
 
@@ -103,7 +125,7 @@ Close اعلان‌های منتظر را حذف و شمارنده‌ها را �
 
 ## وضعیت پذیرش
 
-این قرارداد کاندید توسعه است. نمونه DirectIntegration.WinForms به API عمومی منتقل شده است. Build و Smoke واقعی خروجی محافظت‌شده و آزمون سخت‌افزاری و بار هنوز باید انجام شوند. پروژه اختصاصی آدریان بعد از پذیرش همین SDK از SadrScaleManager استفاده خواهد کرد.
+این قرارداد Release Candidate است. بر اساس اجرای گزارش‌شده مالک پروژه در ۱۳ دسامبر ۲۰۲۶، Build محافظت‌شده و برنامه تست، ارسال مکرر فروش با سیمولاتور، نمایش مرجوعی، فایل‌های Telemetry و تست مستقل چرخش و پاکسازی فایل تأیید شده‌اند. پذیرش ترازوهای واقعی PLUS/T-PLUS، رفتار شبکه واقعی، سربار A/B پایش و ثبت تجاری مصرف‌کننده باقی مانده است. این نسخه هنوز مجوز بهره‌برداری یا انتشار رسمی ندارد. [چک‌لیست پذیرش سخت‌افزاری](Acceptance_RC_FA.md) مرجع ادامه آزمون است.
 
 ## ساخت برنامه تست روی Windows
 
@@ -143,3 +165,7 @@ Close اعلان‌های منتظر را حذف و شمارنده‌ها را �
 
 در این فاز هیچ رکورد مستقل Telemetry برای هر فاکتور، قلم، بسته فروش یا ACK فروش ثبت نمی‌شود؛ تنها حجم ترافیک در آمار تجمیعی موجود منعکس می‌شود. ثبت زمان و تعداد تلاش فرمان‌ها و رخدادهای اتصال حفظ شده است. شمارنده بازیابی ManagedEntry با ایجاد عضویت جدید یا تعویض هویت دستگاه بازنشانی می‌شود؛ مدت قطعی از تشخیص توسط موتور تا احراز هویت موفق اندازه‌گیری می‌شود، نه لحظه فیزیکی قطع شبکه. در نسخه داخلی غیر Managed چرخه نشست و شکست ارتباط ثبت می‌شوند؛ شمارنده صریح بازیابی Managed مخصوص حالت Managed است. توسعه جزئیات فروش یا سایر موتورها خارج از محدوده این فاز است.
 
+
+## بسته محلی RC
+
+پس از Stage و Build موفق، `Build/Package-DeveloperRC.ps1` را اجرا کنید. خروجی ZIP شامل جفت DLL محافظت‌شده، manifest هش، راهنما و سورس نمونه عمومی است؛ هیچ سورس موتور، فایل PDB، لاگ، داده فروش یا بسته خصوصی مشتری در آن نیست. برای استفاده مستقل، پس از استخراج `Build/Build.ps1` را اجرا کنید. بسته RC را قبل از پذیرش سخت‌افزار به عنوان انتشار نهایی معرفی نکنید.
