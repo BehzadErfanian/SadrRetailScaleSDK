@@ -28,10 +28,15 @@ namespace SadrRetailScaleSDK.Direct
         private long displayDrops, stateDisplayDrops, lastSdkDrops, lastSdkStateDrops, lastFailures, lastDisplayDrops, lastStateDisplayDrops;
         private int generation;
         private Button retryButton, cancelButton, duplicateButton;
+        private CheckBox autoConnect;
 
         public TesterForm()
         {
             InitializeComponent();
+            autoConnect = new CheckBox { Text = "اتصال خودکار ترازو", Checked = true, AutoSize = true, Margin = new Padding(4, 12, 4, 3) };
+            connection.Controls.Add(autoConnect);
+            connection.Controls.SetChildIndex(autoConnect, connection.Controls.IndexOf(startButton));
+            apiTips.SetToolTip(autoConnect, "AutoConnectEnabled — پذیرش خودکار اتصال ورودی؛ قبل از Open تنظیم شود.");
             retryButton = AddAction("تلاش مجدد", async () => await RequestConnection(true));
             cancelButton = AddAction("لغو اتصال اولیه", () => { CancelInitial(); return Task.CompletedTask; });
             duplicateButton = AddAction("تست دو درخواست هم‌زمان (خواندن کالا)", TestDuplicate);
@@ -198,7 +203,7 @@ namespace SadrRetailScaleSDK.Direct
             bool connected = running && row != null && row.Status != null && row.Status.IsConnected;
             bool tplus = connected && string.Equals(row.Status.Model, "T-PLUS", StringComparison.OrdinalIgnoreCase);
             startButton.Enabled = !running && !stopping; stopButton.Enabled = running;
-            port.Enabled = salesMode.Enabled = connectionMode.Enabled = !running && !stopping;
+            port.Enabled = salesMode.Enabled = connectionMode.Enabled = autoConnect.Enabled = !running && !stopping;
             connectButton.Enabled = retryButton.Enabled = cancelButton.Enabled = running;
             disconnectButton.Enabled = running && row != null;
             duplicateButton.Enabled = running && row != null;
@@ -230,7 +235,7 @@ namespace SadrRetailScaleSDK.Direct
             if (server != null || stopping) return;
             var candidate = new SadrScaleManager {
                 Port = (int)port.Value, NetworkProfile = connectionMode.SelectedIndex == 0 ? ScaleNetworkProfile.Standard : ScaleNetworkProfile.HighDensity,
-                AutomaticSalesAck = salesMode.SelectedIndex == 0, ErrorLogEnabled = true, ErrorLogCompactMode = true
+                AutoConnectEnabled = autoConnect.Checked, AutomaticSalesAck = salesMode.SelectedIndex == 0, ErrorLogEnabled = true, ErrorLogCompactMode = true
             };
             int epoch = Interlocked.Increment(ref generation);
             candidate.ConnectionStateChanged += state =>
@@ -255,7 +260,7 @@ namespace SadrRetailScaleSDK.Direct
             {
                 candidate.Open(); server = candidate;
                 lastSdkDrops = lastSdkStateDrops = lastFailures = lastDisplayDrops = lastStateDisplayDrops = 0;
-                WriteLog("SDK Open | " + candidate.Version + " | Port=" + candidate.Port + " | " + candidate.NetworkProfile + " | " + candidate.LogFolder);
+                WriteLog("SDK Open | " + candidate.Version + " | Port=" + candidate.Port + " | " + candidate.NetworkProfile + " | AutoConnect=" + candidate.AutoConnectEnabled + " | " + candidate.LogFolder);
                 UpdateConnectionState();
             }
             catch { candidate.Dispose(); throw; }
