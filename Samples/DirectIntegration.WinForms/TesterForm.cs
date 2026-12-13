@@ -28,11 +28,22 @@ namespace SadrRetailScaleSDK.Direct
         private long displayDrops, stateDisplayDrops, lastSdkDrops, lastSdkStateDrops, lastFailures, lastDisplayDrops, lastStateDisplayDrops;
         private int generation;
         private Button retryButton, cancelButton, duplicateButton;
-        private CheckBox autoConnect;
+        private CheckBox autoConnect, pauseSalesView;
+        private ComboBox salesScaleFilter;
+        private readonly List<SaleRow> recentSales = new List<SaleRow>();
+        private readonly List<SaleRow> visibleSales = new List<SaleRow>();
+        private readonly HashSet<string> seenSaleAddresses = new HashSet<string>(StringComparer.Ordinal);
+        private const string AllSalesAddresses = "همه ترازوها";
+        private SaleRow shownSale;
+        private long receivedSales, rateBaselineCount;
+        private long rateBaselineTicks = System.Diagnostics.Stopwatch.GetTimestamp();
+        private double salesPerSecond;
+        private bool salesViewDirty;
 
         public TesterForm()
         {
             InitializeComponent();
+            ConfigureSalesView();
             autoConnect = new CheckBox { Text = "اتصال خودکار ترازو", Checked = true, AutoSize = true, Margin = new Padding(4, 12, 4, 3) };
             connection.Controls.Add(autoConnect);
             connection.Controls.SetChildIndex(autoConnect, connection.Controls.IndexOf(startButton));
@@ -260,8 +271,9 @@ namespace SadrRetailScaleSDK.Direct
                 lock (inbox)
                 {
                     if (epoch != generation || closing) return;
+                    receivedSales++;
                     if (saleInbox.Count >= MaximumPendingSales) { displayDrops++; return; }
-                    saleInbox.Enqueue(new SaleRow(state?.DeviceId ?? state?.Address?.ToString() ?? "?", invoice, state?.SessionId));
+                    saleInbox.Enqueue(new SaleRow(state?.DeviceId ?? "?", state?.Address?.ToString() ?? invoice.SourceIp ?? "?", invoice, state?.SessionId));
                 }
             };
             try
@@ -381,12 +393,14 @@ namespace SadrRetailScaleSDK.Direct
         {
             var current = server; if (current == null) return;
             var states = new List<ScaleConnectionStatus>(); var sales = new List<SaleRow>();
-            long uiDrops, uiStateDrops;
+            long uiDrops, uiStateDrops, totalReceived;
+            int pendingCount;
             lock (inbox)
             {
                 while (states.Count < 128 && stateInbox.Count > 0) states.Add(stateInbox.Dequeue());
-                while (sales.Count < 100 && saleInbox.Count > 0) sales.Add(saleInbox.Dequeue());
+                while (sales.Count < 512 && saleInbox.Count > 0) sales.Add(saleInbox.Dequeue());
                 uiDrops = displayDrops; uiStateDrops = stateDisplayDrops;
+                totalReceived = receivedSales; pendingCount = saleInbox.Count;
             }
             foreach (var status in states) { ApplyStatus(status); WriteLog(status.Address + " | " + status.State + " | " + status.Reason); }
             foreach (DataGridViewRow grid in devices.Rows)
@@ -401,23 +415,25 @@ namespace SadrRetailScaleSDK.Direct
             }
             if (sales.Count > 0)
             {
-                renderingSales = true;
-                pendingSales.SuspendLayout();
-                try
-                {
-                    foreach (var row in sales)
-                    {
-                        if (pendingSales.Rows.Count >= MaximumDisplayedSales) pendingSales.Rows.RemoveAt(pendingSales.Rows.Count - 1);
-                        pendingSales.Rows.Insert(0, row.DeviceId, row.Invoice.Factor_Barcode,
-                            row.Invoice.InvoiceType == InvoiceType.CancelInvoice ? "مرجوعی" : "فروش",
-                            row.Invoice.Date.ToString("HH:mm:ss"), row.Invoice.Records.Count, row.Invoice.TotalPrice);
-                        pendingSales.Rows[0].Tag = row;
-                    }
-                }
-                finally { pendingSales.ResumeLayout(); renderingSales = false; }
-                salesCount.Text = "فاکتورهای نمایشی: " + pendingSales.Rows.Count;
-                ShowSelectedSale();
+                recentSales.AddRange(sales);
+                if (recentSales.Count > MaximumDisplayedSales)
+                    recentSales.RemoveRange(0, recentSales.Count - MaximumDisplayedSales);
+                foreach (var row in sales)
+                    if (seenSaleAddresses.Add(row.Address))
+                        salesScaleFilter.Items.Add(row.Address);
+                salesViewDirty = true;
             }
+            if (salesViewDirty && !pauseSalesView.Checked && tabs.SelectedTab == salesPage)
+                RenderSalesView();
+            long now = System.Diagnostics.Stopwatch.GetTimestamp();
+            double elapsed = (now - rateBaselineTicks) / (double)System.Diagnostics.Stopwatch.Frequency;
+            if (elapsed >= 1)
+            {
+                salesPerSecond = (totalReceived - rateBaselineCount) / elapsed;
+                rateBaselineCount = totalReceived;
+                rateBaselineTicks = now;
+            }
+            UpdateSalesCount(totalReceived, pendingCount, uiDrops, current.DroppedInvoiceNotifications);
             long drops = current.DroppedInvoiceNotifications;
             long stateDrops = current.DroppedConnectionNotifications;
             long failures = current.EventHandlerFailures;
@@ -879,23 +895,119 @@ namespace SadrRetailScaleSDK.Direct
             finally {oldPassword.Clear();newPassword.Clear();ClearUserSnapshot();}
         });
 
+        private void ConfigureSalesView()
+        {
+            salesScaleFilter = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 160, Margin = new Padding(4, 7, 4, 3) };
+            salesScaleFilter.Items.Add(AllSalesAddresses);
+            salesScaleFilter.SelectedIndex = 0;
+            salesScaleFilter.SelectedIndexChanged += (s, e) => { salesViewDirty = true; if (!pauseSalesView.Checked) RenderSalesView(); };
+            pauseSalesView = new CheckBox { Text = "توقف نمایش زنده", AutoSize = true, Margin = new Padding(4, 10, 4, 3) };
+            pauseSalesView.CheckedChanged += (s, e) => { if (!pauseSalesView.Checked && salesViewDirty) RenderSalesView(); };
+            salesBar.Controls.Add(salesScaleFilter);
+            salesBar.Controls.Add(pauseSalesView);
+            apiTips.SetToolTip(salesScaleFilter, "فیلتر صرفاً نمایشی بر اساس IP مبدأ فروش؛ دریافت فروش همه ترازوها ادامه دارد.");
+            apiTips.SetToolTip(pauseSalesView, "فقط نوسازی جدول متوقف می‌شود؛ دریافت و شمارش فروش ادامه دارد.");
+            salesHint.Text = "فروش همه ترازوها | نمایش آخرین ۲۰۰۰ فاکتور در حافظه؛ بدون دیتابیس. توقف نمایش، ارتباط یا ACK را متوقف نمی‌کند.";
+            saleDevice.HeaderText = "شناسه ترازو";
+            pendingSales.Columns.Insert(0, NewSaleColumn("saleSourceAddress", "IP ترازو", 115));
+            pendingSales.Columns.Insert(2, NewSaleColumn("saleSourceModel", "مدل", 75));
+            pendingSales.Columns.Insert(3, NewSaleColumn("saleFactorNumber", "شماره فاکتور", 95));
+            pendingSales.VirtualMode = true;
+            pendingSales.CellValueNeeded += PendingSales_CellValueNeeded;
+            tabs.SelectedIndexChanged += (s, e) =>
+            {
+                if (tabs.SelectedTab == salesPage && salesViewDirty && !pauseSalesView.Checked) RenderSalesView();
+            };
+        }
+
+        private static DataGridViewTextBoxColumn NewSaleColumn(string name, string header, int width)
+        {
+            return new DataGridViewTextBoxColumn { Name = name, HeaderText = header, MinimumWidth = width,
+                FillWeight = width, ReadOnly = true, SortMode = DataGridViewColumnSortMode.NotSortable,
+                DefaultCellStyle = new DataGridViewCellStyle { Alignment = DataGridViewContentAlignment.MiddleCenter } };
+        }
+
+        private void PendingSales_CellValueNeeded(object sender, DataGridViewCellValueEventArgs e)
+        {
+            if (e.RowIndex < 0 || e.RowIndex >= visibleSales.Count) return;
+            var row = visibleSales[e.RowIndex];
+            var invoice = row.Invoice;
+            switch (pendingSales.Columns[e.ColumnIndex].Name)
+            {
+                case "saleSourceAddress": e.Value = row.Address; break;
+                case "saleDevice": e.Value = row.DeviceId; break;
+                case "saleSourceModel": e.Value = invoice.ScaleModel; break;
+                case "saleFactorNumber": e.Value = invoice.Factor_Number; break;
+                case "saleBarcode": e.Value = invoice.Factor_Barcode; break;
+                case "saleType": e.Value = invoice.InvoiceType == InvoiceType.CancelInvoice ? "مرجوعی" : "فروش"; break;
+                case "saleTime": e.Value = invoice.Date.ToString("HH:mm:ss"); break;
+                case "saleItems": e.Value = invoice.Records.Count; break;
+                case "saleTotal": e.Value = invoice.TotalPrice; break;
+            }
+        }
+
+        private void RenderSalesView()
+        {
+            string address = salesScaleFilter.SelectedItem as string;
+            int previousIndex = pendingSales.CurrentCell == null ? -1 : pendingSales.CurrentCell.RowIndex;
+            SaleRow previous = previousIndex >= 0 && previousIndex < visibleSales.Count ? visibleSales[previousIndex] : null;
+            renderingSales = true;
+            try
+            {
+                visibleSales.Clear();
+                for (int i = recentSales.Count - 1; i >= 0; i--)
+                {
+                    var row = recentSales[i];
+                    if (address == null || address == AllSalesAddresses || address == row.Address) visibleSales.Add(row);
+                }
+                if (pendingSales.RowCount != visibleSales.Count) pendingSales.RowCount = visibleSales.Count;
+                if (visibleSales.Count > 0)
+                {
+                    int target = previousIndex <= 0 ? 0 : visibleSales.IndexOf(previous);
+                    if (target < 0) target = 0;
+                    if (pendingSales.CurrentCell == null || pendingSales.CurrentCell.RowIndex != target)
+                        pendingSales.CurrentCell = pendingSales.Rows[target].Cells[0];
+                }
+                pendingSales.Invalidate();
+                salesViewDirty = false;
+            }
+            finally { renderingSales = false; }
+            ShowSelectedSale();
+        }
+
+        private void UpdateSalesCount(long total, int queued, long uiDropped, long sdkDropped)
+        {
+            var caption = "دریافتی: " + total.ToString("N0") + " | نمایش: " + visibleSales.Count.ToString("N0") +
+                " از " + recentSales.Count.ToString("N0") + " | نرخ: " + salesPerSecond.ToString("0.0") +
+                " فاکتور/ثانیه | صف: " + queued + " | حذف اعلان SDK/UI: " + sdkDropped + "/" + uiDropped;
+            if (salesCount.Text != caption) salesCount.Text = caption;
+        }
+
         private void clearSalesButton_Click(object sender, EventArgs e)
         {
-            pendingSales.Rows.Clear();
-            saleDetails.Rows.Clear();
-            saleSummary.Text = "یک فاکتور را انتخاب کنید.";
-            salesCount.Text = "فاکتورهای نمایشی: 0";
+            lock (inbox)
+            {
+                saleInbox.Clear();
+                receivedSales = 0;
+            }
+            rateBaselineCount = 0; rateBaselineTicks = System.Diagnostics.Stopwatch.GetTimestamp(); salesPerSecond = 0;
+            recentSales.Clear();
+            RenderSalesView();
+            UpdateSalesCount(0, 0, Interlocked.Read(ref displayDrops), server?.DroppedInvoiceNotifications ?? 0);
         }
 
         private void pendingSales_CurrentCellChanged(object sender, EventArgs e) { if (!renderingSales) ShowSelectedSale(); }
 
         private void ShowSelectedSale()
         {
+            int index = pendingSales.CurrentCell == null ? -1 : pendingSales.CurrentCell.RowIndex;
+            var row = index >= 0 && index < visibleSales.Count ? visibleSales[index] : null;
+            if (ReferenceEquals(row, shownSale)) return;
+            shownSale = row;
             saleDetails.Rows.Clear();
-            var row = pendingSales.CurrentRow == null ? null : pendingSales.CurrentRow.Tag as SaleRow;
             if (row == null) { saleSummary.Text = "یک فاکتور را انتخاب کنید."; return; }
             var invoice = row.Invoice;
-            saleSummary.Text = "شماره: " + invoice.Factor_Number + " | IP: " + invoice.SourceIp + " | Session: " + row.SessionId + " | مدل: " + invoice.ScaleModel +
+            saleSummary.Text = "شماره: " + invoice.Factor_Number + " | IP: " + row.Address + " | Session: " + row.SessionId + " | مدل: " + invoice.ScaleModel +
                 " | تاریخ: " + invoice.Date + " | فروشنده: " + invoice.SellerName +
                 " | وزن کل: " + invoice.TotalWeight + " | تخفیف کل: " + invoice.ManualDiscount;
             foreach (var item in invoice.Records)
@@ -906,12 +1018,12 @@ namespace SadrRetailScaleSDK.Direct
         private sealed class SaleRow
         {
             public string DeviceId { get; }
+            public string Address { get; }
             public Invoice Invoice { get; }
             public string SessionId { get; }
-            public SaleRow(string deviceId, Invoice invoice, string sessionId) { DeviceId = deviceId; Invoice = invoice; SessionId = sessionId; }
-            public override string ToString() => DeviceId + " | " + Invoice.Factor_Barcode + " | " + Invoice.InvoiceType + " | " + Invoice.TotalPrice;
+            public SaleRow(string deviceId, string address, Invoice invoice, string sessionId)
+            { DeviceId = deviceId; Address = address; Invoice = invoice; SessionId = sessionId; }
         }
-
 
         private List<PLU> ParseProducts()
         {
