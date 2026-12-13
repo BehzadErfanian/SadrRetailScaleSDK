@@ -279,6 +279,9 @@ namespace SadrRetailScaleSDK.Direct
             try
             {
                 candidate.Open(); server = candidate;
+                lock (inbox) rateBaselineCount = receivedSales;
+                rateBaselineTicks = System.Diagnostics.Stopwatch.GetTimestamp();
+                salesPerSecond = 0;
                 lastSdkDrops = lastSdkStateDrops = lastFailures = lastDisplayDrops = lastStateDisplayDrops = 0;
                 WriteLog("SDK Open | " + candidate.Version + " | Port=" + candidate.Port + " | " + candidate.NetworkProfile + " | AutoConnect=" + candidate.AutoConnectEnabled + " | " + candidate.LogFolder);
                 UpdateConnectionState();
@@ -900,7 +903,7 @@ namespace SadrRetailScaleSDK.Direct
             salesScaleFilter = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 160, Margin = new Padding(4, 7, 4, 3) };
             salesScaleFilter.Items.Add(AllSalesAddresses);
             salesScaleFilter.SelectedIndex = 0;
-            salesScaleFilter.SelectedIndexChanged += (s, e) => { salesViewDirty = true; if (!pauseSalesView.Checked) RenderSalesView(); };
+            salesScaleFilter.SelectedIndexChanged += (s, e) => { salesViewDirty = true; if (pauseSalesView != null && !pauseSalesView.Checked) RenderSalesView(); };
             pauseSalesView = new CheckBox { Text = "توقف نمایش زنده", AutoSize = true, Margin = new Padding(4, 10, 4, 3) };
             pauseSalesView.CheckedChanged += (s, e) => { if (!pauseSalesView.Checked && salesViewDirty) RenderSalesView(); };
             salesBar.Controls.Add(salesScaleFilter);
@@ -918,6 +921,34 @@ namespace SadrRetailScaleSDK.Direct
             {
                 if (tabs.SelectedTab == salesPage && salesViewDirty && !pauseSalesView.Checked) RenderSalesView();
             };
+        }
+
+        // No network or hardware dependency: exercise the same virtual view and filter.
+        internal void VerifySalesView()
+        {
+            var first = new SaleRow("scale-A", "192.0.2.10",
+                new Invoice { Factor_Number = 7, ScaleModel = "PLUS", Records = new List<SaleRecord>() }, "session-A");
+            var second = new SaleRow("scale-B", "192.0.2.11",
+                new Invoice { Factor_Number = 7, ScaleModel = "T-PLUS", Records = new List<SaleRecord>() }, "session-B");
+            recentSales.Add(first); recentSales.Add(second);
+            salesScaleFilter.Items.Add(first.Address); salesScaleFilter.Items.Add(second.Address);
+            RenderSalesView();
+            if (!pendingSales.VirtualMode || pendingSales.RowCount != 2 || !ReferenceEquals(visibleSales[0], second))
+                throw new InvalidOperationException("Virtual sale view ordering failed.");
+            salesScaleFilter.SelectedItem = first.Address;
+            if (pendingSales.RowCount != 1 || !ReferenceEquals(visibleSales[0], first))
+                throw new InvalidOperationException("Sale origin filter failed for identical invoice numbers.");
+            pauseSalesView.Checked = true;
+            salesScaleFilter.SelectedItem = second.Address;
+            if (!ReferenceEquals(visibleSales[0], first))
+                throw new InvalidOperationException("Paused sale view unexpectedly changed.");
+            pauseSalesView.Checked = false;
+            if (pendingSales.RowCount != 1 || !ReferenceEquals(visibleSales[0], second))
+                throw new InvalidOperationException("Sale view did not resume.");
+            salesScaleFilter.SelectedIndex = 0;
+            clearSalesButton_Click(this, EventArgs.Empty);
+            if (pendingSales.RowCount != 0 || recentSales.Count != 0)
+                throw new InvalidOperationException("Sale view clear failed.");
         }
 
         private static DataGridViewTextBoxColumn NewSaleColumn(string name, string header, int width)
