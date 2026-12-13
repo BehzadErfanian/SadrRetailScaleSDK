@@ -911,11 +911,6 @@ namespace SadrRetailScaleSDK.Direct
             apiTips.SetToolTip(salesScaleFilter, "فیلتر صرفاً نمایشی بر اساس IP مبدأ فروش؛ دریافت فروش همه ترازوها ادامه دارد.");
             apiTips.SetToolTip(pauseSalesView, "فقط نوسازی جدول متوقف می‌شود؛ دریافت و شمارش فروش ادامه دارد.");
             salesHint.Text = "فروش همه ترازوها | نمایش آخرین ۲۰۰۰ فاکتور در حافظه؛ بدون دیتابیس. توقف نمایش، ارتباط یا ACK را متوقف نمی‌کند.";
-            saleDevice.HeaderText = "شناسه ترازو";
-            pendingSales.Columns.Insert(0, NewSaleColumn("saleSourceAddress", "IP ترازو", 115));
-            pendingSales.Columns.Insert(2, NewSaleColumn("saleSourceModel", "مدل", 75));
-            pendingSales.Columns.Insert(3, NewSaleColumn("saleFactorNumber", "شماره فاکتور", 95));
-            pendingSales.VirtualMode = true;
             pendingSales.CellValueNeeded += PendingSales_CellValueNeeded;
             tabs.SelectedIndexChanged += (s, e) =>
             {
@@ -926,6 +921,7 @@ namespace SadrRetailScaleSDK.Direct
         // No network or hardware dependency: exercise the same virtual view and filter.
         internal void VerifySalesView()
         {
+            tabs.SelectedTab = salesPage;
             var first = new SaleRow("scale-A", "192.0.2.10",
                 new Invoice { Factor_Number = 7, ScaleModel = "PLUS", Records = new List<SaleRecord>() }, "session-A");
             var second = new SaleRow("scale-B", "192.0.2.11",
@@ -949,18 +945,38 @@ namespace SadrRetailScaleSDK.Direct
             clearSalesButton_Click(this, EventArgs.Empty);
             if (pendingSales.RowCount != 0 || recentSales.Count != 0)
                 throw new InvalidOperationException("Sale view clear failed.");
+            // Also exercise disposal after switching away from a populated grid.
+            recentSales.Add(first); recentSales.Add(second);
+            RenderSalesView();
+            tabs.SelectedTab = devicePage;
         }
 
-        private static DataGridViewTextBoxColumn NewSaleColumn(string name, string header, int width)
+        private bool salesViewReleased;
+
+        private void ReleaseSalesView()
         {
-            return new DataGridViewTextBoxColumn { Name = name, HeaderText = header, MinimumWidth = width,
-                FillWeight = width, ReadOnly = true, SortMode = DataGridViewColumnSortMode.NotSortable,
-                DefaultCellStyle = new DataGridViewCellStyle { Alignment = DataGridViewContentAlignment.MiddleCenter } };
+            if (salesViewReleased) return;
+            salesViewReleased = true;
+            renderingSales = true;
+            if (refresh != null) refresh.Stop();
+            if (pendingSales != null && !pendingSales.IsDisposed)
+            {
+                pendingSales.CurrentCellChanged -= pendingSales_CurrentCellChanged;
+                pendingSales.CellValueNeeded -= PendingSales_CellValueNeeded;
+                // Clear the displayed row/selection state while the columns still
+                // exist, before WinForms clears its column collection in Dispose.
+                pendingSales.CurrentCell = null;
+                pendingSales.ClearSelection();
+                pendingSales.RowCount = 0;
+            }
+            shownSale = null;
+            visibleSales.Clear();
+            recentSales.Clear();
         }
 
         private void PendingSales_CellValueNeeded(object sender, DataGridViewCellValueEventArgs e)
         {
-            if (e.RowIndex < 0 || e.RowIndex >= visibleSales.Count) return;
+            if (salesViewReleased || e.RowIndex < 0 || e.RowIndex >= visibleSales.Count || e.ColumnIndex < 0 || e.ColumnIndex >= pendingSales.Columns.Count) return;
             var row = visibleSales[e.RowIndex];
             var invoice = row.Invoice;
             switch (pendingSales.Columns[e.ColumnIndex].Name)
@@ -979,6 +995,7 @@ namespace SadrRetailScaleSDK.Direct
 
         private void RenderSalesView()
         {
+            if (salesViewReleased) return;
             string address = salesScaleFilter.SelectedItem as string;
             int previousIndex = pendingSales.CurrentCell == null ? -1 : pendingSales.CurrentCell.RowIndex;
             SaleRow previous = previousIndex >= 0 && previousIndex < visibleSales.Count ? visibleSales[previousIndex] : null;
@@ -991,6 +1008,7 @@ namespace SadrRetailScaleSDK.Direct
                     var row = recentSales[i];
                     if (address == null || address == AllSalesAddresses || address == row.Address) visibleSales.Add(row);
                 }
+                if (visibleSales.Count == 0 && pendingSales.CurrentCell != null) pendingSales.CurrentCell = null;
                 if (pendingSales.RowCount != visibleSales.Count) pendingSales.RowCount = visibleSales.Count;
                 if (visibleSales.Count > 0)
                 {
