@@ -778,11 +778,11 @@ namespace SadrRetailScaleSDK.Direct
                     list.Select(x => string.Join(";", new object[] { x.ID,x.Barcode,x.ItemCode,x.Name,x.Price,x.DiscountPercent,x.TaxPercent,x.ShelfDate,x.Plu_Type,x.Stock,x.ThePurchasePrice,x.PointOfOrder })).ToArray());
         });
         private async void sendProductsAndKeysButton_Click(object sender, EventArgs e) => await RunAsync(async () =>
-        { var data = ParseProducts(); var mappings = ParseKeys(); HotkeyMapping.ValidateFull(mappings);
+        { var data = ParseProducts(); var mappings = ParseKeys();
           await ExecuteBatch("ارسال کالا و کلید سریع", (m,a) => m.SendProductsAndHotkeysAsync(a,data,mappings),true,
-              "کالاها و هر ۱۴۰ کلید سریع در مقصدهای انتخاب‌شده ارسال می‌شوند."); });
+              "کالاها و نگاشت‌های موجود در جدول ارسال می‌شوند؛ کلیدهای غایب تغییر نمی‌کنند."); });
         private async void sendKeysButton_Click(object sender, EventArgs e) => await RunAsync(async () =>
-        { var mappings = ParseKeys(); HotkeyMapping.ValidateFull(mappings);
+        { var mappings = ParseKeys();
           await ExecuteBatch("ارسال کلید سریع", (m,a) => m.SendHotkeysAsync(a,mappings),true,
               "کلیدهای دارای PLU صفر در مقصدهای انتخاب‌شده پاک می‌شوند."); });
         private async void readKeysButton_Click(object sender, EventArgs e) => await RunAsync(async () =>
