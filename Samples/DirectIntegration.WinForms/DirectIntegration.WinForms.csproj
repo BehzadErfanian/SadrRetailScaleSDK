@@ -1,0 +1,40 @@
+<Project ToolsVersion="15.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <Configuration Condition="'$(Configuration)' == ''">Debug</Configuration>
+    <Platform Condition="'$(Platform)' == ''">AnyCPU</Platform>
+    <ProjectGuid>{E72DB984-148B-4C44-B2FA-6AE3E8809F21}</ProjectGuid>
+    <OutputType>WinExe</OutputType>
+    <RootNamespace>SadrRetailScaleSDK.Direct</RootNamespace>
+    <AssemblyName>SadrRetailScaleTester</AssemblyName>
+    <TargetFrameworkVersion>v4.8</TargetFrameworkVersion>
+    <LangVersion>7.3</LangVersion>
+    <OutputPath>bin\$(Configuration)\</OutputPath>
+    <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="System"/>
+    <Reference Include="System.Core"/>
+    <Reference Include="System.Drawing"/>
+    <Reference Include="System.Windows.Forms"/>
+    <Reference Include="SadrScaleSDK">
+      <HintPath>..\..\Libraries\SadrScaleSDK.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Content Include="..\..\Libraries\SadrCommunicationDiagnostics.dll">
+      <Link>SadrCommunicationDiagnostics.dll</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Compile Include="Program.cs"/>
+    <Compile Include="SampleProducts.cs"/>
+    <Compile Include="TesterForm.cs"><SubType>Form</SubType></Compile>
+    <Compile Include="TesterForm.Designer.cs"><DependentUpon>TesterForm.cs</DependentUpon></Compile>
+    <EmbeddedResource Include="TesterForm.resx"><DependentUpon>TesterForm.cs</DependentUpon></EmbeddedResource>
+    <None Include="App.config"/>
+  </ItemGroup>
+  <Target Name="CheckApprovedLibraries" BeforeTargets="ResolveReferences" Condition="'$(DesignTimeBuild)' != 'true'">
+    <Error Condition="!Exists('..\..\Libraries\SadrScaleSDK.dll')" Text="Missing approved SadrScaleSDK.dll."/>
+    <Error Condition="!Exists('..\..\Libraries\SadrCommunicationDiagnostics.dll')" Text="Missing approved SADR diagnostics DLL."/>
+    <Exec Command="powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\..\..\Build\Verify-Libraries.ps1&quot;"/>
+  </Target>
+  <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets"/>
+</Project>

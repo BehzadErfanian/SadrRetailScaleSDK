@@ -424,3 +424,16 @@ FodyWeavers.xsd
 
 # Official VS Code C# Dev Kit Extension exclusion
 #*.lscache
+
+# SDK staging and private material
+Libraries/*.dll
+Libraries/*.pdb
+Libraries/*.xml
+*.snk
+*.pfx
+*.rar
+*.sdl
+*.zip
+/dist/
+
+/Libraries/SHA256SUMS-approved.txt
