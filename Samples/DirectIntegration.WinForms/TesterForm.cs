@@ -196,6 +196,12 @@ namespace SadrRetailScaleSDK.Direct
         // Exercise the exact editable grid -> public PLU mapping without sending anything.
         internal void VerifyConnectionTargetSelection()
         {
+            if (BoardVersion("T-PLUS", "TPLUS510V16") != "510" ||
+                BoardVersion("T-PLUS", "TPLUS520V12") != "520" ||
+                BoardVersion("PLUS", "TPLUS510V16") != "—" ||
+                BoardVersion("T-PLUS", "unknown") != "—" ||
+                BoardVersion("T-PLUS", null) != "—")
+                throw new InvalidOperationException("Authenticated firmware board display mismatch.");
             var original = ip.Text;
             var first = IPAddress.Parse("192.0.2.10");
             var second = IPAddress.Parse("192.0.2.11");
@@ -498,11 +504,24 @@ namespace SadrRetailScaleSDK.Direct
             if (item.Status?.SessionId != status.SessionId) { item.ScaleNumber = item.DisplayName = item.Serial = "—"; }
             item.Status = status;
         }
+        // The public SDK exposes the full authenticated firmware identifier.
+        // TPLUS510V16 means board 510, software revision 16.
+        // Unknown signatures and legacy PLUS do not establish a board number.
+        private static string BoardVersion(string model, string firmware)
+        {
+            if (!string.Equals(model, "T-PLUS", StringComparison.OrdinalIgnoreCase)) return "—";
+            var match = System.Text.RegularExpressions.Regex.Match((firmware ?? "").Trim(),
+                @"\ATPLUS(?<board>[0-9]{3})V[A-Za-z0-9][A-Za-z0-9._-]{0,15}\z",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase |
+                System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+            return match.Success ? match.Groups["board"].Value : "—";
+        }
+
         private void RenderRow(DataGridViewRow grid, DeviceRow row)
         {
             var s = row.Status;
             object[] values = { s?.State.ToString(), row.ScaleNumber, row.Address.ToString(), s?.Model,
-                s?.FirmwareVersion, "—", row.DisplayName, s?.DeviceId, s?.TimestampUtc.ToLocalTime().ToString("HH:mm:ss") };
+                s?.FirmwareVersion, BoardVersion(s?.Model, s?.FirmwareVersion), row.DisplayName, s?.DeviceId, s?.TimestampUtc.ToLocalTime().ToString("HH:mm:ss") };
             for (int i = 0; i < values.Length; i++) if (!Equals(grid.Cells[i].Value, values[i])) grid.Cells[i].Value = values[i];
             grid.Cells[0].Style.ForeColor = s?.IsConnected == true ? Color.SeaGreen : Color.DarkOrange;
         }
