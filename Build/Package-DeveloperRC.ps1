@@ -22,6 +22,8 @@ try {
     $files = @(
         'README.md', 'CHANGELOG.md',
         'Documentation\DeveloperEdition_FA.md', 'Documentation\Acceptance_RC_FA.md',
+        'Documentation\GettingStarted_FA.md', 'Documentation\APIReference_FA.md',
+        'Documentation\MigrationGuide_FA.md', 'Documentation\SalesReception_FA.md',
         'Build\Build.ps1', 'Build\Verify-Libraries.ps1', 'Build\Stage-Libraries.ps1', 'Build\Package-DeveloperRC.ps1',
         'Libraries\README.md', 'Libraries\SadrScaleSDK.dll', 'Libraries\SadrCommunicationDiagnostics.dll', 'Libraries\SHA256SUMS-approved.txt',
         'Samples\DirectIntegration.WinForms\DirectIntegration.WinForms.csproj',
@@ -57,7 +59,7 @@ try {
         ('Packaged UTC: ' + [DateTime]::UtcNow.ToString('O')),
         ('Sample repository HEAD: ' + $commit),
         'DLL identity: Libraries/SHA256SUMS-approved.txt',
-        'Hardware acceptance and customer-specific integration remain pending.'
+        'T-PLUS physical testing reported successful; legacy PLUS, scale/load and host database acceptance remain pending.'
     ) | Set-Content -LiteralPath (Join-Path $temp 'RC-STATUS.txt') -Encoding UTF8
     # Manifest of all distributed members, except the manifest itself.
     Get-ChildItem -LiteralPath $temp -Recurse -File | Sort-Object FullName | ForEach-Object {
