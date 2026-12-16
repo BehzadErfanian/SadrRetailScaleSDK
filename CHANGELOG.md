@@ -1,6 +1,15 @@
 # Changelog
 
-## 1.0.0 RC — 2026-12-13 (not released)
+## 1.0.0 RC — 2026-12-16 (not released)
+
+- Model-specific PlusParameterType and TPlusParameterType enums; public API compatibility retained.
+- T-PLUS hotkey writes accept one to 140 mappings; omitted keys are unchanged, zero explicitly clears a mapping. Public sample defaults unused mappings to blank and includes partial/full fixture checks.
+- HighDensity heartbeat interval restored to five seconds to match firmware requirements; initial retry cooldown remains 30 seconds. Physical T-PLUS stability reported successful.
+- Shortened temporary paths for durable return staging; protected consumer smoke subsequently passed.
+- T-PLUS board revision displayed from valid authentication firmware string.
+- Customer-independent public documentation and protected-only package; final public sample smoke and legacy PLUS hardware acceptance still pending.
+
+## Earlier RC baseline — 2026-12-13
 
 - Public `SadrScaleManager` API, protected Developer DLL pair, internal/public surface separation and hash verification.
 - Explicit and automatic incoming connection admission, status snapshots, retry/cancellation, automatic recovery after first successful authentication, identity checks.
