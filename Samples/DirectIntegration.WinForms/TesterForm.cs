@@ -266,17 +266,23 @@ namespace SadrRetailScaleSDK.Direct
                 throw new InvalidOperationException("PLUS parameter grid metadata failed.");
             LoadSampleKeys();
             var mappings = ParseKeys();
-            HotkeyMapping.ValidateFull(mappings);
-            if (mappings.Any(m => m.PluNumber != (m.KeyNumber <= 6 ? m.KeyNumber : 0u)))
-                throw new InvalidOperationException("Sample hotkey mapping failed.");
+            if (mappings.Count != 6 || mappings.Any(m => m.KeyNumber > 6 || m.PluNumber != m.KeyNumber))
+                throw new InvalidOperationException("Incremental sample hotkey mapping failed.");
+            keys.Rows[6].Cells[1].Value = "0";
+            mappings = ParseKeys();
+            if (mappings.Count != 7 || !mappings.Any(m => m.KeyNumber == 7 && m.PluNumber == 0))
+                throw new InvalidOperationException("Explicit hotkey removal was not preserved.");
+            for (int i = 0; i < 140; i++) keys.Rows[i].Cells[1].Value = "0";
+            HotkeyMapping.ValidateFull(ParseKeys());
+            LoadSampleKeys();
         }
 
         private void LoadSampleKeys()
         {
             keys.Rows.Clear();
-            // First six keys refer to the six sample PLUs; remaining keys are unassigned.
+            // Blank means omit from this write, not clear an existing assignment.
             for (int i = 1; i <= 140; i++)
-                keys.Rows.Add(i, i <= 6 ? i : 0);
+                keys.Rows.Add(i, i <= 6 ? i.ToString(CultureInfo.InvariantCulture) : string.Empty);
         }
 
 
@@ -1444,7 +1450,7 @@ namespace SadrRetailScaleSDK.Direct
         private List<HotkeyMapping> ParseKeys()
         {
             keys.EndEdit();
-            return keys.Rows.Cast<DataGridViewRow>().Select(row => new HotkeyMapping {
+            return keys.Rows.Cast<DataGridViewRow>().Where(row => !row.IsNewRow && !string.IsNullOrWhiteSpace(CellText(row, 1))).Select(row => new HotkeyMapping {
                 KeyNumber = UInt(CellText(row, 0)), PluNumber = UInt(CellText(row, 1))
             }).ToList();
         }
