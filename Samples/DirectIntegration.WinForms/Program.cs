@@ -191,8 +191,10 @@ namespace SadrRetailScaleSDK.Direct
             probe.Stop();
             string id = Guid.NewGuid().ToString("N");
             var published = new List<string>();
-            using (var manager = new SadrScaleManager { Port = port, AutoConnectEnabled = true, ErrorLogEnabled = false })
+            using (var manager = new SadrScaleManager { Port = port, AutoConnectEnabled = true, ErrorLogEnabled = true, ErrorLogCompactMode = true })
             {
+                try
+                {
                 manager.InvoiceReceived += (scale, invoice) =>
                 {
                     if (scale.DeviceId != id) return;
@@ -238,6 +240,12 @@ namespace SadrRetailScaleSDK.Direct
                             throw new InvalidOperationException("Sale/return ordering mismatch: " + string.Join(",", published));
                 }
                 manager.Close();
+                }
+                catch (Exception ex)
+                {
+                    throw new InvalidOperationException("Durable return smoke failed; log folder: " +
+                        manager.LogFolder + "; test device: " + id + "; port: " + port, ex);
+                }
             }
         }
 
@@ -263,6 +271,7 @@ namespace SadrRetailScaleSDK.Direct
             private readonly NetworkStream stream;
             private readonly string id;
             private string buffer = "";
+            private readonly Queue<string> recentFrames = new Queue<string>();
             internal SmokeScalePeer(int port, string id)
             {
                 this.id = id;
@@ -312,12 +321,15 @@ namespace SadrRetailScaleSDK.Direct
                     int key;
                     if (separator < 0 || !int.TryParse(frame.Substring(0, separator), out key)) continue;
                     string value = frame.Substring(separator + 7);
+                    recentFrames.Enqueue("key=" + key + ", value=" + value);
+                    if (recentFrames.Count > 12) recentFrames.Dequeue();
                     if (key == expectedKey && value == expectedValue) return;
                     if (key == 1 && value == "isAlive") Send(3, "Command Nothing");
                     if (key == 8) Send(8, value == "End" ? "Confirm" : "Data");
                     if (key == 100) throw new InvalidOperationException("Return smoke device error: " + value);
                 }
-                throw new TimeoutException("Return smoke did not receive key " + expectedKey + " value " + expectedValue);
+                throw new TimeoutException("Return smoke did not receive key " + expectedKey + " value " + expectedValue +
+                    "; recent frames: " + string.Join(" | ", recentFrames));
             }
             public void Dispose() { client.Close(); }
         }
