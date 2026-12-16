@@ -1,26 +1,21 @@
-# مهاجرت از واسط قدیمی
+# مهاجرت به SDK عمومی صدر
 
-روش اول و پیشنهادی: استفاده مستقیم از DLL صدر. روش دوم: واسط سازگاری برای برنامه‌هایی که قرارداد قبلی را تغییر نمی‌دهند. واسط جدید نباید پروتکل را بازنویسی کند.
+از DLL محافظت‌شده SadrScaleSDK.dll و وابستگی اجرایی SadrCommunicationDiagnostics.dll استفاده کنید. Namespace جدید SadrScaleSDK و نقطه ورود SadrScaleManager است؛ این تغییر جایگزینی باینری بدون بازکامپایل نیست.
 
-| قرارداد قدیمی | API مستقیم یا وظیفه مهاجرت |
+| وظیفه قبلی | API جدید |
 |---|---|
-| ConnectToScale | Open + Connect + DeviceConnected |
-| DisconnectFromScale | SoftDisconnect |
-| CheckStatus / Connected / Unique_ID | Connected_Devices + رویدادها + ID |
-| SendKeys | ارسال کالا و تخصیص کلید بر اساس مدل |
-| UpdateKeys | SendPluSetToDevice(list, false) بر اساس PLU.ID؛ نگاشت شناسه‌های قدیمی را بررسی کنید |
-| SendMessage | ShowManualDeviceMessage |
-| SendSetting | SendParametersToDevice |
-| SetDateTime | SetDeviceDateTime |
-| ResetReceiptNumber | پشتیبانی نمی‌شود؛ ریست مستقل ممنوع است. شماره فاکتور فقط در چارچوب حذف گزارشات در خود ترازو مدیریت می‌شود. |
-| SetPassword / SetUsername | ChangeDeviceUserPassword / SetDeviceUserName |
-| StartGetReciepts / StopGetReceipts | سیاست دریافت و پذیرش فروش؛ نیازمند تعیین قرارداد |
-| ScaleInvoiceReceived | API فاکتور کامل پس از تکمیل موتور |
-| DeviceDisconected | DeviceDisconnected |
-| Dispose / ProgramClose | آزادسازی session / Dispose سرور مشترک |
+| اتصال اولیه | Open و ConnectAsync |
+| قطع دائمی | Disconnect |
+| وضعیت و بازیابی | GetConnectionState و ConnectionStateChanged؛ بازیابی پس از اتصال موفق داخل SDK |
+| کالا | SendProductsAsync با clearExisting=false برای حفظ کالاهای قبلی |
+| کالا و کلید T-PLUS | SendProductsAndHotkeysAsync |
+| کلید سریع | SendHotkeysAsync؛ صفر حذف تخصیص، ردیف غایب بدون تغییر |
+| تنظیمات و ساعت | SendParametersAsync، SetDateTimeAsync |
+| نام و رمز | SetUsernameAsync، ChangePasswordAsync |
+| پیام | ShowMessageAsync؛ مدت بر حسب ثانیه |
+| فروش | InvoiceReceived |
+| خروج | Dispose روی Manager مشترک |
 
-این جدول سازگاری باینری را تضمین نمی‌کند. نسخه Framework مصرف‌کننده، امضاها، انواع، کدهای نتیجه، نسخه اسمبلی و Strong Name باید جداگانه بررسی شوند. کلید امضای قدیمی منتشر نمی‌شود.
+VirtualCode در مدل PLU به ItemCode تغییر نام داده است. PLU.ID کلید یکتای کالا است؛ Barcode می‌تواند تکراری باشد. ریست مستقل شماره فاکتور و تغییر کالا براساس بارکد در API عمومی وجود ندارند.
 
-## تغییر نام کد کالا در API مستقیم
-
-در کاندید توسعه جدید، نام Property مدل PLU از `VirtualCode` به `ItemCode` تغییر کرده است؛ نام قبلی در API مستقیم باقی نمانده است. مصرف‌کنندگان کد قبلی باید ارجاع‌ها را اصلاح و با DLL جدید مجدداً Build کنند. این تغییر صرفاً نام API است؛ نوع string، جایگاه فیلد در پروتکل، مقدار و استقلال آن از Barcode و ID بدون تغییر هستند. نمونه و DLL باید از یک کاندید سازگار استفاده کنند.
+متدهای async و ScaleOperationResult را جایگزین انتظارهای blocking و حلقه‌های reconnect قدیمی کنید. تطبیق DTOها، کدهای عددی قدیمی و ثبت تجاری فروش مسئولیت مصرف‌کننده است. نمونه مستقل را قبل از ادغام آزمون کنید. [راهنمای کامل](DeveloperEdition_FA.md).
