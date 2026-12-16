@@ -1,34 +1,28 @@
-# دریافت فروش با Event
+# دریافت فروش و مرجوعی با API عمومی
 
-DLL یک موتور ارتباطی دارد. انتخاب SalesMode پیش از Open تعیین می‌کند چه کسی ACK فروش را مدیریت کند.
+پیش از Open روی Manager، AutomaticSalesAck را تنظیم کنید و یک Handler برای InvoiceReceived ثبت کنید.
 
 ```csharp
-using (var server = new SibeSadr_Server
+using (var manager = new SadrScaleManager
 {
     Port = 5000,
-    SalesMode = SalesReceiveMode.AutomaticAck
+    AutoConnectEnabled = true,
+    AutomaticSalesAck = true
 })
 {
-    server.CompleteInvoiceReceived += (device, invoice) =>
+    manager.InvoiceReceived += (state, invoice) =>
     {
-        // فاکتور کامل دریافت شد (فروش یا مرجوعی).
-        // ثبت، فایل، دیتابیس و کنترل تکرار با نرم‌افزار شماست.
+        // Submit to the host's durable, idempotent storage.
     };
-    server.Open();
-    // برنامه را در حال اجرا نگه دارید.
+    manager.Open();
+    // Keep the host running.
 }
 ```
 
-| SalesMode | رفتار |
-|---|---|
-| AutomaticAck | روش پیشنهادی SDK؛ موتور ACK لازم را ارسال و فاکتور کامل را با Event تحویل می‌دهد. |
-| NoAck | Event بدون ارسال ACK فروش؛ برای تست. Firmware انتظار ACK ممکن است بسته را تکرار کند یا ارسال را ادامه ندهد. |
-| ApplicationManaged | حالت پیش‌فرض برای سازگاری با نرم‌افزار صدر؛ پذیرش و ACK از طریق SaleRecordsReceived کنترل می‌شود. |
+AutomaticSalesAck=true روش عادی ارتباط است؛ false برای آزمون بدون ACK فروش است، نه API تأیید ثبت تجاری. Handler روی Worker اعلان اجرا می‌شود؛ UI از BeginInvoke استفاده کند.
 
-Event از Thread ارتباطی اجرا می‌شود؛ برای WinForms از BeginInvoke استفاده کنید. CompleteInvoiceReceived شامل هر دو نوع InvoiceType است. InvoiceReceived و InvoiceReturnReceived نیز در حالت Event به‌ترتیب فروش و مرجوعی کامل را به شکل List<SaleRecord> تحویل می‌دهند. برای جلوگیری از پردازش دوباره، فقط یک روش Event را انتخاب کنید.
+فروش را با DeviceId + FID یکتا کنید. در فروش عادی FID از Factor_Barcode استخراج می‌شود و Factor_Number شماره رسید است. در مرجوعی Factor_Number شناسه فروش اصلی و CanceledItem.ID شناسه قلم اصلی است. نمونه عمومی در ApplyInvoiceEvent و ApplyReturnedLines روش تطبیق را نشان می‌دهد. بارکد و شماره رسید را با FID یکی نگیرید. مرجوعی بدون فروش اصلی باید در انتظار تطبیق بماند.
 
-ACK شبکه به معنای ثبت موفق در نرم‌افزار مشتری نیست. DLL هیچ فایل، صف ماندگار، دیتابیس یا ثبت تجاری فروش ایجاد نمی‌کند. تکرار فاکتور کامل ممکن است؛ برای فروش از شناسه پایدار دستگاه و بارکد تجاری فاکتور استفاده کنید، نه فقط شماره رسید انتقال. در صورت بستن سرور یا توقف فرآیند، مونتاژ ناقص حافظه از بین می‌رود. در صورت نیاز، مدیریت فروش و بازیابی می‌تواند در نرم‌افزار مشتری یا به‌عنوان قابلیت آتی طراحی شود.
+SDK دارای نگهداری محلی مرجوعی منتظر و مدیریت ترتیب اعلان است، اما بانک فروش تجاری یا تضمین ثبت دائمی فروش عادی نیست. ACK شبکه با تأیید ثبت در دیتابیس مشتری تفاوت دارد. شمارنده DroppedInvoiceNotifications و EventHandlerFailures را بررسی کنید و در صورت خطا تطبیق فروش انجام دهید. از مقادیر اقتصادی ناقص مرجوعی مبلغ ساختگی نسازید.
 
-نمونه WinForms در تب فروش، حالت ACK را انتخاب و فاکتورها را به‌صورت زنده نمایش می‌دهد. فقط ۲۰۰۰ رویداد اخیر در UI نگه داشته می‌شود؛ پاک کردن نمایش هیچ اثری بر ترازو ندارد.
-
-کاندید هنوز Build و تست سخت‌افزاری نشده است. فقط DLL محافظت‌شده تأییدشده دارای SalesMode و CompleteInvoiceReceived برای این نمونه قابل استفاده است.
+نمونه WinForms دارای هدر فاکتور و اقلام، شاخص محدود حافظه و فیلتر ترازو است. آن را به عنوان دیتابیس عملیاتی به کار نبرید. جزئیات کامل در [راهنمای توسعه‌دهنده](DeveloperEdition_FA.md) آمده است.
