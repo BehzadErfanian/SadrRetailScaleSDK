@@ -1031,7 +1031,7 @@ namespace SadrRetailScaleSDK.Direct
             this.sendProductsAndKeysButton.FlatAppearance.BorderColor = Color.FromArgb(208, 217, 227);
             this.sendProductsAndKeysButton.FlatAppearance.BorderSize = 0;
             this.sendProductsAndKeysButton.Click += new EventHandler(this.sendProductsAndKeysButton_Click);
-            this.apiTips.SetToolTip(this.sendProductsAndKeysButton, "SendProductsAndHotkeysAsync — PLU Confirm then all 140 keys");
+            this.apiTips.SetToolTip(this.sendProductsAndKeysButton, "SendProductsAndHotkeysAsync — PLU Confirm then supplied mappings");
             this.readProductsButton.Name = "readProductsButton";
             this.readProductsButton.Text = "دریافت کالا";
             this.readProductsButton.AutoSize = true;
@@ -1207,7 +1207,7 @@ namespace SadrRetailScaleSDK.Direct
             this.keyLayout.Padding = new Padding(0);
             this.keyPage.Controls.Add(this.keyLayout);
             this.keyHint.Name = "keyHint";
-            this.keyHint.Text = "فقط T-PLUS | کلیدهای ۱ تا ۶ برای نمونه‌ها؛ PLU صفر = حذف تخصیص. ارسال شامل تمام ۱۴۰ کلید است.";
+            this.keyHint.Text = "فقط T-PLUS | مقدار خالی = بدون تغییر؛ صفر = حذف تخصیص؛ فقط ردیف‌های دارای مقدار ارسال می‌شوند.";
             this.keyHint.AutoSize = true;
             this.keyHint.RightToLeft = RightToLeft.Yes;
             this.keyHint.Margin = new Padding(0);
@@ -1241,7 +1241,7 @@ namespace SadrRetailScaleSDK.Direct
             this.sampleKeysButton.Click += new EventHandler(this.sampleKeysButton_Click);
             this.apiTips.SetToolTip(this.sampleKeysButton, "کلیدهای ۱ تا ۶ ← کالاهای نمونه ۱ تا ۶");
             this.sendKeysButton.Name = "sendKeysButton";
-            this.sendKeysButton.Text = "ارسال ۱۴۰ کلید";
+            this.sendKeysButton.Text = "ارسال کلیدهای دارای مقدار";
             this.sendKeysButton.AutoSize = true;
             this.sendKeysButton.MinimumSize = new Size(94, 34);
             this.sendKeysButton.Margin = new Padding(4);
