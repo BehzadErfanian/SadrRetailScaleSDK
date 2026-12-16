@@ -1,35 +1,65 @@
-# SADR Scale SDK
+# SADR Scale SDK — Developer Edition
 
-Official integration library for SADR PLUS and T-PLUS retail scales.
+Official Windows SDK for integrating **SADR PLUS and T-PLUS** retail scales with POS, accounting, ERP and retail applications.
 
-**Developer Edition 1.0.0 — Release Candidate, 2026-12-16. Protected Windows build and public tester smoke passed; hardware connectivity and features verified by the project owner. Downloadable RC package pending upload.**
+**Version 1.0.0 · Released 16 December 2026 · Developer: Behzad Erfanian · SADR Group**
 
-Developer: **Behzad Erfanian** · SADR Group
+[Download SDK 1.0.0 (ZIP)](https://github.com/BehzadErfanian/SadrRetailScaleSDK/releases/download/v1.0.0/SadrScaleSDK-1.0.0.zip) | [Release notes](https://github.com/BehzadErfanian/SadrRetailScaleSDK/releases/tag/v1.0.0)
 
-## Start here
+## Start here | شروع کار
 
-- [Getting started (Persian)](Documentation/GettingStarted_FA.md) — installation and first connection.
-- [API reference (Persian)](Documentation/APIReference_FA.md) — public manager methods.
-- [Developer guide (Persian)](Documentation/DeveloperEdition_FA.md) — supported API, integration, sales/returns, diagnostics and migration.
-- [Hardware acceptance checklist (Persian)](Documentation/Acceptance_RC_FA.md) — remaining release tests.
-- [Changelog](CHANGELOG.md) — current candidate changes.
+| Guide | Purpose |
+|---|---|
+| [راهنمای نصب و اولین اتصال](Documentation/GettingStarted_FA.md) | Download, extract, verify, configure the network, run the tester and build your first C# application |
+| [نمونه کدهای کاربردی](Documentation/CodeExamples_FA.md) | Connection, products, hotkeys, parameters, users, messages, sales and recovery |
+| [راهنمای برنامه آزمایشی](Documentation/TesterGuide_FA.md) | All eight WinForms tabs, safe test sequence |
+| [مرجع API](Documentation/APIReference_FA.md) | Supported signatures and operation results |
+| [دریافت فروش و مرجوعی](Documentation/SalesReception_FA.md) | Stable FID, receipt identity, idempotency, return matching |
+| [عیب‌یابی](Documentation/Troubleshooting_FA.md) | Network, DLLs, busy/timeout, logs and support |
+| [قرارداد کامل SDK](Documentation/DeveloperEdition_FA.md) | Lifecycle, concurrency, diagnostics and limitations |
+| [مهاجرت از DLL قدیمی](Documentation/MigrationGuide_FA.md) | Migration to the public API |
 
-Windows / C# / .NET Framework 4.8. Reference only `SadrScaleSDK.dll`; the protected companion `SadrCommunicationDiagnostics.dll` must accompany it at runtime. Do not combine with the internal engine or previous integration DLLs. No SADR application, service or SQL database is required. PLUS and T-PLUS only; hotkey mapping is T-PLUS specific.
+## Quick start
 
-One `SadrScaleManager` per listening endpoint owns connection/recovery, command admission and invoice notification. Use a single subscription per application; identify sales by DeviceId and stable FID, not the wire receipt number. A return updates original line IDs. The consumer owns its business database and deduplication.
+1. Download the ZIP from Releases (not GitHub's automatic Source code archive).
+2. Extract the entire package. Run `Tester/SadrRetailScaleTester.exe` on Windows with .NET Framework 4.8.
+3. Configure each lab scale to connect to the host computer's IPv4 address and listening port (default TCP 5000); allow inbound TCP only on the trusted network.
+4. Start the tester's server and select an authenticated scale. Test non-destructive reads before writes.
+5. For your own application, reference `Libraries/SadrScaleSDK.dll` and place both DLLs from Libraries next to the executable. Use the public namespace `SadrScaleSDK` and one shared `SadrScaleManager`.
 
-## Samples and build
+```csharp
+using System.Net;
+using SadrScaleSDK;
 
-`Samples/DirectIntegration.WinForms` uses the public API exclusively. It demonstrates explicit/automatic registration, duplicate-operation handling, multi-scale command selection, incremental T-PLUS hotkey writes, complete invoice events, return matching and passive telemetry. The sample retains up to 50,000 sales in memory (2,000 visible); it is not a production database.
+// Inside an async method; keep manager alive for the lifetime of the host.
+var manager = new SadrScaleManager { Port = 5000, AutoConnectEnabled = false };
+manager.ConnectionStateChanged += s => { /* Update state asynchronously */ };
+manager.InvoiceReceived += (s, invoice) => { /* Hand off to durable host storage */ };
+manager.Open();
+var address = IPAddress.Parse("192.168.1.100");
+var state = await manager.ConnectAsync(address);
+if (state.IsConnected)
+{
+    var result = await manager.ReadProductsAsync(address);
+    // Inspect result.IsSuccessful and result.Data.
+}
+// At application shutdown: manager.Dispose();
+```
 
-Stage the approved protected DLL pair and SHA-256 manifest via `Build/Stage-Libraries.ps1`, then run `Build/Build.ps1` with Visual Studio/MSBuild and the .NET Framework 4.8 targeting pack. Build verifies the protected hashes and runs the consumer smoke suite. No SDK binaries are committed. `Build/Package-DeveloperRC.ps1` creates a local, allowlisted candidate ZIP after that build; it does not publish a release.
+## Requirements and scope
 
-## Acceptance status
+Windows 10/11, .NET Framework 4.8 (Developer Pack for compiling), C#; network connectivity between host and scales. No SADR management application or SQL Server is required. Only PLUS and T-PLUS are supported; independent hotkey mappings are T-PLUS only. Do not mix internal or older communication libraries with this SDK.
 
-The protected Windows build, simulator exercises (including repeated sales and returns), return display, telemetry reports and isolated telemetry retention/rotation test have been reported successful by the project owner on 2026-12-13. Physical T-PLUS integration and recovery have subsequently been reported successful on 2026-12-16. The updated public sample built with zero warnings and errors, passed its smoke suite, and its connectivity and functionality were reported successful by the owner on 2026-12-16. Separate model-specific legacy PLUS results, customer database integration, large-scale network/load behavior and telemetry A/B overhead are not certified by these reports. No blanket production acceptance is claimed.
+The full [WinForms sample](Samples/DirectIntegration.WinForms) demonstrates all major operations. It is an educational consumer, not a financial database. Host applications own durable sales storage, deduplication (DeviceId + FID), business returns, and load validation. Never treat network ACK as proof of business posting.
 
-Older integration documents describing the internal laboratory API are historical; the Developer Edition guide is the authoritative public contract. Licensing and redistribution terms are to be confirmed by SADR before official release.
+## Building the sample from the repository
+
+The repository contains public sample source and documentation, not the protected DLLs. Extract the release package and stage its Libraries using `Build/Stage-Libraries.ps1` with its approved manifest, then run `Build/Build.ps1`. See [step-by-step instructions](Documentation/GettingStarted_FA.md). No private engine source or signing keys are distributed.
+
+## Release and support
+
+Windows Release build: zero errors/warnings; automated smoke and owner-reported physical connectivity/function tests passed on 16 December 2026. Individual firmware and production deployment, high-density load and customer database acceptance remain site-specific. See [acceptance record](Documentation/Acceptance_RC_FA.md) and [changelog](CHANGELOG.md). The published ZIP is the binary release; online documentation may receive corrections after release. For support, use [GitHub Issues](https://github.com/BehzadErfanian/SadrRetailScaleSDK/issues) without passwords, customer sales, or sensitive logs. Distribution and licensing terms are subject to SADR's authorization.
 
 ## فارسی
 
-بسته توسعه رسمی ترازوهای فروشگاهی صدر، فقط مدل‌های PLUS و T-PLUS، برای اتصال نرم‌افزارهای فروشگاهی، مالی و ERP. ارتباط مستقیم با API عمومی روش پیشنهادی است؛ سازگاری باینری با DLLهای قدیمی تضمین نمی‌شود. موتور داخلی، کلیدهای امضا و سورس اختصاصی مشتری در بسته عمومی قرار ندارند. برای شروع [راهنمای فارسی](Documentation/GettingStarted_FA.md) را مطالعه کنید. فایل ZIP قابل دانلود پس از بارگذاری در بخش Releases ارائه می‌شود.
+SDK رسمی ترازوهای فروشگاهی صدر برای اتصال مستقیم به نرم‌افزارهای فروشگاهی، مالی و حسابداری، بدون نیاز به نرم‌افزار مدیریت ترازو صدر. ابتدا [بسته نسخه ۱.۰.۰](https://github.com/BehzadErfanian/SadrRetailScaleSDK/releases/download/v1.0.0/SadrScaleSDK-1.0.0.zip) را دریافت و [راهنمای مرحله‌به‌مرحله](Documentation/GettingStarted_FA.md) را اجرا کنید. سپس [نمونه کدها](Documentation/CodeExamples_FA.md) را در پروژه خود به کار ببرید. سورس موتور ارتباطی و نسخه اختصاصی مشتریان در این ریپو ارائه نمی‌شوند.
