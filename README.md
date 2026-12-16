@@ -21,6 +21,8 @@ Official Windows SDK for integrating **SADR PLUS and T-PLUS** retail scales with
 
 ## Quick start
 
+![SADR Scale SDK WinForms tester — authenticated scale](Documentation/Images/01-connections.png)
+
 1. Download the ZIP from Releases (not GitHub's automatic Source code archive).
 2. Extract the entire package. Run `Tester/SadrRetailScaleTester.exe` on Windows with .NET Framework 4.8.
 3. Configure each lab scale to connect to the host computer's IPv4 address and listening port (default TCP 5000); allow inbound TCP only on the trusted network.
