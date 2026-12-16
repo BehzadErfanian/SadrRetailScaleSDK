@@ -60,7 +60,7 @@ Get-NetTCPConnection -LocalPort 5000 -State Listen -ErrorAction SilentlyContinue
 
 در Visual Studio یک Console App (.NET Framework) با Target Framework 4.8 و C# 7.3 یا بالاتر ایجاد کنید. پوشه Libraries بسته را کنار پروژه کپی کنید. از Add Reference > Browse، فقط SadrScaleSDK.dll را Reference کنید و Copy Local=True باشد. برای SadrCommunicationDiagnostics.dll یا Reference با Copy Local=True اضافه کنید یا به عنوان فایل Content با Copy to Output Directory=Copy if newer قرار دهید؛ هر دو باید کنار exe باشند. از ترکیب DLL قدیمی یا Internal خودداری کنید.
 
-کد کامل Program.cs در [نمونه اولین اتصال](CodeExamples_FA.md#۱-اولین-برنامه-کامل-console) را کپی کنید، IP را مطابق ترازو تنظیم و Build/Run کنید. Tester را قبل از Run ببندید تا پورت آزاد باشد. پس از اتصال موفق، نمونه کالاها را فقط می‌خواند و فروش دریافتی را برای نمایش آزمایشگاهی گزارش می‌کند؛ دیتابیس مالی ندارد.
+کد کامل Program.cs در [نمونه اولین اتصال](CodeExamples_FA.md) را کپی کنید، IP را مطابق ترازو تنظیم و Build/Run کنید. Tester را قبل از Run ببندید تا پورت آزاد باشد. پس از اتصال موفق، نمونه کالاها را فقط می‌خواند و فروش دریافتی را برای نمایش آزمایشگاهی گزارش می‌کند؛ دیتابیس مالی ندارد.
 
 برای برنامه WinForms نیز همین DLLها را اضافه کنید. یک Manager مشترک در سطح برنامه نگه دارید، Eventها را قبل از Open ثبت کنید، عملیات async را await کنید، UI را با BeginInvoke به‌روزرسانی کنید و در خروج Dispose را صدا بزنید. جزئیات [نمونه کدها](CodeExamples_FA.md) و [قرارداد کامل](DeveloperEdition_FA.md).
 
