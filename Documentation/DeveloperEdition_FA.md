@@ -2,7 +2,7 @@
 
 Developer: **Behzad Erfanian**  
 Company: SADR Group  
-SDK version: 1.0.0 (Release Candidate — 2026-12-13, not published)  
+SDK version: 1.0.0 (Release Candidate — 2026-12-16, not published)  
 Platform: Windows / .NET Framework 4.8  
 Scale models: PLUS and T-PLUS
 
@@ -38,7 +38,7 @@ var address = IPAddress.Parse("192.168.1.100");
 var result = await manager.ConnectAsync(address, cancellationToken);
 ```
 
-پس از اولین موفقیت DLL مسئول بازیابی است. اگر Connect اولیه Timeout شد، مصرف‌کننده در چرخه اولیه قابل لغو خود، یک بار ReconnectAsync را برای تلاش بعدی درخواست می‌کند و نتیجه می‌گیرد. DLL فاصله لازم را اعمال می‌کند. در صورت لغو، شکست احراز هویت یا Disconnect، حلقه اولیه ادامه پیدا نکند. پس از Connected دیگر Reconnect از طرف مصرف‌کننده لازم نیست. عملیات Connect تکراری وضعیت جاری را بازمی‌گرداند. Disconnect مقصد را از مدیریت خودکار حذف می‌کند؛ Close و Dispose درخواست‌های فعال را متوقف می‌کنند.
+پس از اولین موفقیت DLL مسئول بازیابی است. اگر Connect اولیه Timeout شد، مصرف‌کننده در چرخه اولیه قابل لغو خود، یک بار ReconnectAsync را برای تلاش بعدی درخواست می‌کند و نتیجه می‌گیرد. DLL فاصله ۳۰ ثانیه پس از Timeout را اعمال می‌کند؛ مهلت هر تلاش اولیه Standard برابر ۳۰ و HighDensity برابر ۶۰ ثانیه است. Heartbeat هر دو پروفایل ۵ ثانیه است. در صورت لغو، شکست احراز هویت یا Disconnect، حلقه اولیه ادامه پیدا نکند. پس از Connected دیگر Reconnect از طرف مصرف‌کننده لازم نیست. عملیات Connect تکراری وضعیت جاری را بازمی‌گرداند. Disconnect مقصد را از مدیریت خودکار حذف می‌کند؛ Close و Dispose درخواست‌های فعال را متوقف می‌کنند.
 
 ## اتصال خودکار یا ثبت صریح
 
@@ -143,13 +143,13 @@ Close اعلان‌های منتظر را حذف و شمارنده‌ها را �
 
 ## وضعیت پذیرش
 
-این قرارداد Release Candidate است. بر اساس اجرای گزارش‌شده مالک پروژه در ۱۳ دسامبر ۲۰۲۶، Build محافظت‌شده و برنامه تست، ارسال مکرر فروش با سیمولاتور، نمایش مرجوعی، فایل‌های Telemetry و تست مستقل چرخش و پاکسازی فایل تأیید شده‌اند. پذیرش ترازوهای واقعی PLUS/T-PLUS، رفتار شبکه واقعی، سربار A/B پایش و ثبت تجاری مصرف‌کننده باقی مانده است. این نسخه هنوز مجوز بهره‌برداری یا انتشار رسمی ندارد. [چک‌لیست پذیرش سخت‌افزاری](Acceptance_RC_FA.md) مرجع ادامه آزمون است.
+این قرارداد Release Candidate است. بر اساس اجرای گزارش‌شده مالک پروژه در ۱۳ دسامبر ۲۰۲۶، Build محافظت‌شده و برنامه تست، ارسال مکرر فروش با سیمولاتور، نمایش مرجوعی، فایل‌های Telemetry و تست مستقل چرخش و پاکسازی فایل تأیید شده‌اند. تست عملی T-PLUS و رفع قطع‌و‌وصل نیز در ۱۶ دسامبر توسط مالک پروژه موفق گزارش شد. پذیرش نهایی نمونه عمومی به‌روز، PLUS قدیمی، آزمون بار شبکه واقعی، سربار A/B پایش و ثبت تجاری مصرف‌کننده باقی مانده‌اند. این نسخه هنوز مجوز بهره‌برداری یا انتشار رسمی ندارد. [چک‌لیست پذیرش سخت‌افزاری](Acceptance_RC_FA.md) مرجع ادامه آزمون است.
 
 ## ساخت برنامه تست روی Windows
 
-۱. در ریپوی خصوصی SadrScales شاخه feature/retail-sdk-sales را دریافت کنید و از ریشه پروژه اجرا کنید: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Build\Build-ScaleEditions.ps1`. پوشه Developer در artifacts/ScaleEditions حاوی دو DLL محافظت‌شده و SHA256SUMS.txt خواهد بود.
+۱. جفت DLL محافظت‌شده و manifest SHA-256 را از بسته رسمی صدر تهیه کنید؛ سورس موتور برای مصرف‌کننده لازم نیست.
 
-۲. در ریشه این ریپو شاخه develop را دریافت کنید. `Build\Stage-Libraries.ps1` را با ProtectedDirectory و ProtectedHashManifest خروجی مرحله اول اجرا کنید، سپس `Build\Build.ps1` را اجرا کنید. گزارش Smoke در artifacts/DeveloperSmoke.txt و فایل برنامه در Samples/DirectIntegration.WinForms/bin/Release/SadrRetailScaleTester.exe است.
+۲. در ریشه این ریپو یا بسته استخراج‌شده، `Build\Stage-Libraries.ps1` را با ProtectedDirectory و ProtectedHashManifest خروجی مرحله اول اجرا کنید، سپس `Build\Build.ps1` را اجرا کنید. گزارش Smoke در artifacts/DeveloperSmoke.txt و فایل برنامه در Samples/DirectIntegration.WinForms/bin/Release/SadrRetailScaleTester.exe است.
 
 ۳. IP و پورت سرور را در ترازو تنظیم کنید، در برنامه Open کنید؛ اگر اتصال خودکار فعال است، منتظر اتصال ورودی ترازو بمانید. در حالت دستی IP ترازو را وارد کنید و ConnectAsync بزنید. تلاش اولیه و لغو آن قابل کنترل‌اند. پس از اولین اتصال بازیابی خودکار است. برای آزمایش تداخل از دکمه خواندن دوباره هم‌زمان استفاده کنید. درخواست دوم باید Busy یا نتیجه معتبر در صورت پایان درخواست اول باشد. برای آزمون حذف کالا و تغییر شبکه فقط روی دستگاه آزمایشگاهی اقدام کنید.
 
