@@ -46,7 +46,7 @@ namespace SadrRetailScaleSDK.Direct
                     var assembly = typeof(SadrScaleManager).Assembly;
                     if (assembly.GetReferencedAssemblies().Any(r => r.Name == "SadrScales.Runtime" || r.Name == "SadrSQLConnection" || r.Name == "SadrLabelScale"))
                         throw new InvalidOperationException("Unexpected application or scale driver dependency.");
-                    File.WriteAllText(args[1], "PASS: Designer initialization, Persian product grid, 140 hotkey mappings, virtual sales filter, connection target selection, protected public API, named model-specific parameter enums, listener lifecycle, offline rejection, duplicate connect, cancellation, isolated callbacks, opt-in automatic enrollment and durable return ordering. " + assembly.FullName);
+                    File.WriteAllText(args[1], "PASS: Designer initialization, Persian product grid, partial hotkey mappings, explicit removal, full 140-key snapshot, virtual sales filter, connection target selection, protected public API, named model-specific parameter enums, listener lifecycle, offline rejection, duplicate connect, cancellation, isolated callbacks, opt-in automatic enrollment and durable return ordering. " + assembly.FullName);
                     return 0;
                 }
                 catch (Exception ex)
