@@ -1,13 +1,15 @@
 # Changelog
 
-## 1.0.0 RC — 2026-12-16 (not released)
+## 1.0.0 — 2026-12-16
+
+Official release published as [v1.0.0](https://github.com/BehzadErfanian/SadrRetailScaleSDK/releases/tag/v1.0.0). The Windows Release build and smoke passed with zero warnings/errors; public tester functionality and connectivity were confirmed by the owner. Online installation, API, code examples and troubleshooting documentation were expanded after publication; no DLL change in these documentation commits.
 
 - Model-specific PlusParameterType and TPlusParameterType enums; public API compatibility retained.
 - T-PLUS hotkey writes accept one to 140 mappings; omitted keys are unchanged, zero explicitly clears a mapping. Public sample defaults unused mappings to blank and includes partial/full fixture checks.
 - HighDensity heartbeat interval restored to five seconds to match firmware requirements; initial retry cooldown remains 30 seconds. Physical T-PLUS stability reported successful.
 - Shortened temporary paths for durable return staging; protected consumer smoke subsequently passed.
 - T-PLUS board revision displayed from valid authentication firmware string.
-- Customer-independent public documentation and protected-only package; final public sample smoke and legacy PLUS hardware acceptance still pending.
+- Customer-independent public documentation and protected-only package; public sample smoke passed; individual legacy PLUS and deployment-specific acceptance should be verified.
 
 ## Earlier RC baseline — 2026-12-13
 
